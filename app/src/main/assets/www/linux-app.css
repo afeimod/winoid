@@ -1,0 +1,12 @@
+/* The slot is measured in viewport CSS pixels by linux-app.js. */
+.linux-app{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;overflow:hidden;background:#ece9d8}
+.linux-viewport{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;outline:none;background:#101215;touch-action:none}
+.linux-viewport:focus-visible{box-shadow:inset 0 0 0 2px #6c9bf5}
+.linux-hint{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;box-sizing:border-box;width:100%;height:100%;padding:24px;color:#eee;text-align:center;font-size:13px;line-height:1.6;overflow:auto;overflow-wrap:anywhere}
+.linux-hint[hidden],.linux-retry[hidden]{display:none}
+.linux-retry{flex:none;align-self:center;margin:5px 8px}
+.linux-hint-icon{width:48px;height:48px;object-fit:contain;image-rendering:auto}
+.linux-hint strong{font-size:17px}.linux-hint p{max-width:520px;margin:0;user-select:text}
+.linux-status{flex:none;min-height:22px;box-sizing:border-box;border-top:1px solid #aaa;padding:3px 7px;color:#333;font-size:11px;line-height:16px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.linux-app[data-state=error] .linux-status{color:#9b1c12}
+.desktop-fullscreen .linux-status{display:none}

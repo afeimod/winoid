@@ -595,14 +595,16 @@ internal class ReferenceBrowserController(
         manager?.tabs?.forEach { it.webView?.onPause() }
     }
 
-    fun onWindowFocusChanged(hasFocus: Boolean) {
-        windowFocused = hasFocus
+    fun onWindowFocusChanged(hasFocus: Boolean, preserveInput: Boolean = false) {
+        // An IME/navigation-bar focus transfer is not a browser blur: retain the
+        // active WebView target until the system keyboard closes.
+        windowFocused = hasFocus || preserveInput
         if (!hasFocus) {
             cancelAllPointers()
             cancelGlobalKeys()
             manager?.hideCustomView()
         }
-        sessionId?.let { BrowserHostVisibilityBus.setActive(it, hasFocus && lastVisible && lastActive && !paused) }
+        sessionId?.let { BrowserHostVisibilityBus.setActive(it, (hasFocus || preserveInput) && lastVisible && lastActive && !paused) }
     }
 
     fun onResume() {

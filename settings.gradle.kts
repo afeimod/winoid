@@ -16,4 +16,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "winoid"
-include(":app")
+include(":app", ":termux-x11", ":termux-x11-stub")

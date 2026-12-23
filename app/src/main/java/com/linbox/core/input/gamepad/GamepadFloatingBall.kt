@@ -85,6 +85,8 @@ import com.linbox.core.input.VirtualKeyboardController
 import com.linbox.core.input.desktopInputHitRegion
 import com.linbox.core.input.boundsInWindowCompat
 import com.linbox.core.theme.KeepBaseDensity
+import com.winoid.desktop.apps.x11.X11WindowController
+import com.winoid.desktop.apps.x11.X11SettingsBridge
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlin.math.roundToInt
@@ -152,6 +154,7 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
     //（BrowserQuickBus.available 由浏览器内容组合时注册）。
     // LinBox 的 X11 组 / 终端组已随容器栈移除。
     val inBrowser = com.linbox.apps.browser.BrowserQuickBus.available
+    val x11State by X11WindowController.state.collectAsState()
 
     var expanded by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }
@@ -407,7 +410,12 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
                         expanded = false
                         scope.launch { app.settingsStore.setGamepadEnabled(false) }
                     }
-                )
+                ) + if (x11State != X11WindowController.State.Idle) listOf(
+                    BallChipItem(BallIconKind.SETTINGS, "X11 设置") {
+                        X11SettingsBridge.requestShow()
+                        expanded = false
+                    }
+                ) else emptyList()
 
                 val browserMenuItems = if (inBrowser) listOf(
                         BallChipItem(BallIconKind.BACK, "后退",

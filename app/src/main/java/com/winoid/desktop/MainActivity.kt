@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var phoneServices: PhoneServices
     private val androidApps by lazy { AndroidAppsBridge(this) }
     private val wirelessDebug by lazy { WirelessDebugBridge(this) }
+    private lateinit var linuxWindows: LinuxWindowController
     private lateinit var appWindows: NativeAppWindowController
     private lateinit var embeddedCamera: EmbeddedCameraController
     private lateinit var desktopMedia: DesktopMediaBridge
@@ -141,7 +142,8 @@ class MainActivity : ComponentActivity() {
             resolveAudio = desktopMedia::resolveAudio,
             nativeUiBusy = { nativeUiBusy(includeMusic = false) })
         appWindows = NativeAppWindowController(this, root, desktop, wirelessDebug) { dispatchDesktopEvent("xp:appwindow", it) }
-        desktopInput = DesktopInputController(this, root, desktop, browserController, appWindows, ::trustedDesktop)
+        linuxWindows = LinuxWindowController(this, root, desktop) { dispatchDesktopEvent("xp:linux", it) }
+        desktopInput = DesktopInputController(this, root, desktop, browserController, appWindows, linuxWindows, ::trustedDesktop)
         desktopFilePicker = DesktopFilePicker(this, ::dispatchDesktopEvent)
         configureDesktop()
         // Compose browser/modal callbacks take precedence over the desktop fallback.
@@ -209,6 +211,7 @@ class MainActivity : ComponentActivity() {
                 // A desktop reload must never inherit remote views or a previous document's session.
                 if (::desktopFilePicker.isInitialized) desktopFilePicker.cancel()
                 browserController.destroySession()
+                if (::linuxWindows.isInitialized) linuxWindows.destroySession()
                 if (::appWindows.isInitialized) appWindows.destroySession()
                 if (::embeddedCamera.isInitialized) embeddedCamera.destroySession()
                 if (::musicController.isInitialized) musicController.destroySession()
@@ -331,7 +334,7 @@ class MainActivity : ComponentActivity() {
             requestId = message.optString("requestId").take(128)
             type = message.optString("type")
             val limit = if ((type == "musicOpen" || type == "video" && message.optString("action") == "open") && message.optString("source") == "virtual") MAX_EXPORT_BASE64 + 4096
-                else if (type in setOf("browserLayout", "cameraLayout", "musicLayout", "videoLayout", "appWindowLayout", "phone")) 16 * 1024 else 4096
+                else if (type in setOf("browserLayout", "cameraLayout", "musicLayout", "videoLayout", "appWindowLayout", "linuxLayout", "phone")) 16 * 1024 else 4096
             if (type != "exportFile" && raw.length > limit) {
                 respond(reply, requestId, type, false, error = "invalid_request")
                 return
@@ -351,6 +354,7 @@ class MainActivity : ComponentActivity() {
             if (desktopMedia.handle(type, message, requestId, reply)) return
             if (phoneServices.handle(type, message, requestId, reply)) return
             if (systemServices.handle(type, message, requestId, reply)) return
+            if (linuxWindows.handle(type, message, requestId, reply)) return
             if (appWindows.handle(type, message, requestId, reply)) return
             if (androidApps.handle(type, message, requestId, reply)) return
             if (wirelessDebug.handle(type, message, requestId, reply)) return
@@ -550,6 +554,12 @@ class MainActivity : ComponentActivity() {
                 return true // Loading/failed app windows must not type into a stale desktop editor.
             }
         }
+        if (::linuxWindows.isInitialized && linuxWindows.hasInputSession() && event.keyCode !in setOf(
+                android.view.KeyEvent.KEYCODE_BACK, android.view.KeyEvent.KEYCODE_VOLUME_UP,
+                android.view.KeyEvent.KEYCODE_VOLUME_DOWN, android.view.KeyEvent.KEYCODE_POWER)) {
+            linuxWindows.dispatchGlobalKey(event)
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -574,14 +584,12 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val imeType = androidx.core.view.WindowInsetsCompat.Type.ime()
-            val navType = androidx.core.view.WindowInsetsCompat.Type.navigationBars()
             val imeVisible = insets.isVisible(imeType)
-            val nav = insets.getInsets(navType)
-            // Keep the desktop viewport stable when Android's IME appears. Padding the root
-            // by the keyboard height shrinks every desktop window and makes the whole XP shell
-            // look compressed; this app uses ADJUST_NOTHING, so the IME overlays the bottom edge.
-            val left = if (imeVisible) nav.left else 0
-            val right = if (imeVisible) nav.right else 0
+            // Keep the root/WebView viewport fixed while IME and navigation bars
+            // appear together. System bars may overlay the desktop; resizing/padding
+            // the root here can move browser inputs and trigger a transient focus loss.
+            val left = 0
+            val right = 0
             val bottom = 0
             if (view.paddingLeft != left || view.paddingRight != right || view.paddingBottom != bottom) {
                 view.setPadding(left, view.paddingTop, right, bottom)
@@ -698,12 +706,24 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    private fun isImeActive(): Boolean = systemImeVisible ||
+        androidx.core.view.ViewCompat.getRootWindowInsets(root)
+            ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true ||
+        (::desktop.isInitialized && (desktop as? com.linbox.apps.browser.ExposedWebView)?.hasExplicitIme() == true)
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus && ::desktopInput.isInitialized) desktopInput.pause()
+        val imeActive = isImeActive()
+        // Android may transfer window focus while raising the keyboard/navigation
+        // bar. Do not pause the desktop or hide its IME in that transient interval.
+        if (BrowserImeFocusPolicy.shouldPauseDesktop(hasFocus, imeActive) && ::desktopInput.isInitialized) desktopInput.pause()
         if (hasFocus && ::desktopInput.isInitialized && !startupVideoShowing()) desktopInput.resume()
-        if (::browserController.isInitialized) browserController.onWindowFocusChanged(hasFocus)
+        if (::browserController.isInitialized) browserController.onWindowFocusChanged(
+            hasFocus,
+            preserveInput = BrowserImeFocusPolicy.shouldPreserveBrowserInput(hasFocus, imeActive)
+        )
         if (::musicController.isInitialized) musicController.onWindowFocusChanged(hasFocus)
+        if (::linuxWindows.isInitialized) linuxWindows.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             hideSystemBars()
             maybeStartStartupPermissionFlow()
@@ -719,6 +739,7 @@ class MainActivity : ComponentActivity() {
         if (::musicController.isInitialized) musicController.onResume()
         if (::videoController.isInitialized) videoController.onResume()
         if (::appWindows.isInitialized) appWindows.onResume()
+        if (::linuxWindows.isInitialized) linuxWindows.onResume()
         maybeStartStartupPermissionFlow()
         deliverPhoneIntent()
         if (::desktopInput.isInitialized && !startupVideoShowing()) desktopInput.resume()
@@ -738,6 +759,7 @@ class MainActivity : ComponentActivity() {
         if (::musicController.isInitialized) musicController.onPause()
         if (::videoController.isInitialized) videoController.onPause()
         if (::appWindows.isInitialized) appWindows.onPause()
+        if (::linuxWindows.isInitialized) linuxWindows.onPause()
         if (::desktopInput.isInitialized) desktopInput.pause()
         if (::browserController.isInitialized) browserController.onPause()
         if (::desktop.isInitialized && desktop.parent != null) desktop.onPause()
@@ -788,6 +810,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         acceptPhoneIntent(intent)
+        com.winoid.desktop.apps.x11.integration.X11Integration.handleIntent(intent)
         deliverPhoneIntent()
     }
 
@@ -829,6 +852,7 @@ class MainActivity : ComponentActivity() {
         if (::desktopMedia.isInitialized) desktopMedia.destroy()
         androidApps.destroy()
         if (::appWindows.isInitialized) appWindows.destroy()
+        if (::linuxWindows.isInitialized) linuxWindows.destroy()
         wirelessDebug.close()
         if (::storageBridge.isInitialized) storageBridge.destroy()
         cancelDocumentSelection()

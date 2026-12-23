@@ -13,12 +13,27 @@ android {
     defaultConfig {
         applicationId = "com.winoid"
         minSdk = 26
-        // Retain landscape behavior on Android 16 large screens.
-        targetSdk = 35
+        // Termux executes packages from the private prefix; Android's W^X policy
+        // denies this for targetSdk >= 29. Match the supplied Linbox runtime.
+        targetSdk = 28
         versionCode = 36
         versionName = "0.6"
         testInstrumentationRunner = "com.winoid.desktop.CameraPreviewInstrumentation"
         resConfigs("zh", "en")
+    }
+
+    packaging {
+        jniLibs.useLegacyPackaging = true
+    }
+
+    androidResources {
+        noCompress += listOf("zip", "gz", "tgz", "txz", "tar", "zst", "tzst", "xz")
+    }
+
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDir(layout.buildDirectory.dir("terminal-native"))
+        }
     }
 
     buildFeatures {
@@ -50,6 +65,9 @@ android {
 }
 
 dependencies {
+    implementation(project(":termux-x11"))
+    implementation("androidx.preference:preference:1.1.1")
+    implementation("com.github.luben:zstd-jni:1.5.6-3")
     val composeBom = platform("androidx.compose:compose-bom:2024.06.00")
     implementation(composeBom)
 
@@ -88,3 +106,5 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+apply(from = "terminal-native.gradle.kts")

@@ -1,0 +1,15 @@
+{
+  "package_bytes": 10,
+  "bootstrap_sha256": "2b542b38a1808b6d2dd58b10f77076439a4a441bba7020408965bdbeab50b13d",
+  "bootstrap_elf_count": 292,
+  "relocated_files": 572,
+  "all_elf_headers_segments_sections_unchanged": true,
+  "xkb_present": true,
+  "jni_class_preserved": true,
+  "symlink_relocated": true,
+  "readonly_permissions_preserved": true,
+  "real_debfix_roundtrip": true,
+  "debfix_idempotent": true,
+  "missing_engine_rejected_without_mutation": true,
+  "shell_scripts_syntax_checked": 18
+}

@@ -1,4 +1,8 @@
-export const inject = ['compaction'];
+import { z } from 'zod';
+import { createStepGate } from './cadence.js';
+
+export { createStepGate } from './cadence.js';
+export const inject = ['compaction', 'sessionProjections'];
 
 const DEFAULTS = Object.freeze({
   stepInterval: 80,
@@ -10,6 +14,20 @@ const LIMITS = Object.freeze({
   stepInterval: 1_000_000,
   maxRetries: 10,
   retryDelayMs: 60_000,
+});
+
+const STEP_COUNT_PROJECTION = Object.freeze({
+  key: '@local/compaction-step-retry/step-count',
+  stateVersion: 1,
+  stateSchema: z.object({
+    steps: z.number().step(1).min(0),
+    inheritedEventCount: z.number().step(1).min(0),
+  }),
+  init: (_header, inheritedEventCount) => ({ steps: 0, inheritedEventCount }),
+  apply: (state, event) => {
+    if (event.type !== 'step/start' || event.seq < state.inheritedEventCount) return state;
+    return { ...state, steps: state.steps + 1 };
+  },
 });
 
 function integerOption(config, key) {
@@ -51,10 +69,10 @@ function errorMessage(error) {
 }
 
 /**
- * Schedule a forced, overflow-policy compaction every N pre-step events per agent.
- * Failed attempts are retried with a bounded delay; cancellation is never retried.
+ * Force a context-overflow-policy compaction every N durable step starts per
+ * agent. Failed attempts are retried with a bounded delay; cancellation is not.
  */
-export function apply(ctx, config = {}) {
+export async function apply(ctx, config = {}) {
   if (config === null || typeof config !== 'object' || Array.isArray(config)) {
     throw new TypeError('compaction-step-retry: config must be an object');
   }
@@ -68,13 +86,14 @@ export function apply(ctx, config = {}) {
   const stepInterval = integerOption(config, 'stepInterval');
   const maxRetries = integerOption(config, 'maxRetries');
   const retryDelayMs = integerOption(config, 'retryDelayMs');
-  const stepCounts = new WeakMap();
+  const stepCounts = await ctx.sessionProjections.register(STEP_COUNT_PROJECTION);
+  const dueStepForAgent = createStepGate(stepInterval);
 
   return ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
     if (!signal.aborted) {
-      const nextCount = (stepCounts.get(agent) ?? 0) + 1;
-      if (nextCount >= stepInterval) {
-        stepCounts.set(agent, 0);
+      const { steps } = stepCounts.stateOf(agent.session);
+      const dueStep = dueStepForAgent(agent, steps);
+      if (dueStep !== null) {
         let finished = false;
 
         for (let attempt = 0; attempt <= maxRetries && !finished; attempt += 1) {
@@ -88,7 +107,11 @@ export function apply(ctx, config = {}) {
             if (result !== null) {
               ctx.logger.info(
                 `scheduled compaction: condensed ${result.shadowedSeqs.length} history nodes `
-                + `after ${stepInterval} pre-step events`,
+                + `after ${dueStep} durable agent step(s)`,
+              );
+            } else {
+              ctx.logger.info(
+                `scheduled compaction: no safe range after ${dueStep} durable agent step(s)`,
               );
             }
             finished = true;
@@ -120,8 +143,6 @@ export function apply(ctx, config = {}) {
             }
           }
         }
-      } else {
-        stepCounts.set(agent, nextCount);
       }
     }
 

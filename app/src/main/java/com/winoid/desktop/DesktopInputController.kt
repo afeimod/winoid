@@ -42,6 +42,7 @@ internal class DesktopInputController(
     private val desktop: WebView,
     private val browser: ReferenceBrowserController,
     private val appWindows: NativeAppWindowController,
+    private val linuxWindows: LinuxWindowController,
     private val trustedDesktop: () -> Boolean
 ) : GamepadController.InputRouter {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -72,6 +73,7 @@ internal class DesktopInputController(
         }
         override fun insertText(text: String) {
             if (paused || !trustedDesktop()) return
+            if (linuxWindows.hasInputSession()) { linuxWindows.commitGlobalText(text); return }
             if (appWindowSession != null) {
                 appWindows.commitGlobalText(text)
                 return
@@ -125,7 +127,8 @@ internal class DesktopInputController(
         VirtualKeyboardController.setFallbackTarget(
             keyboard,
             showSystemIme = {
-                if (appWindowSession != null) appWindows.showSystemKeyboard()
+                if (linuxWindows.hasInputSession()) linuxWindows.showSystemKeyboard()
+                else if (appWindowSession != null) appWindows.showSystemKeyboard()
                 else if (browserTarget) browser.showSystemKeyboard()
                 else {
                     desktop.requestFocus()
@@ -137,7 +140,8 @@ internal class DesktopInputController(
                 }
             },
             hideSystemIme = {
-                if (appWindowSession != null) appWindows.hideSystemKeyboard()
+                if (linuxWindows.hasInputSession()) linuxWindows.hideSystemKeyboard()
+                else if (appWindowSession != null) appWindows.hideSystemKeyboard()
                 else if (browserTarget) browser.hideSystemKeyboard()
                 else {
                     if (desktop is com.linbox.apps.browser.ExposedWebView) desktop.hideSystemKeyboard()
@@ -201,6 +205,9 @@ internal class DesktopInputController(
                 viewport?.optDouble("height")?.takeIf { it.isFinite() && it in 1.0..100000.0 }?.let { viewportHeight = it.toFloat() }
                 val target = message.optString("target")
                 setTarget(target == "browser", message.optString("appSessionId").takeIf { target == "appWindow" })
+                val linuxSessionId = message.optString("linuxSessionId").takeIf { target == "linux" }
+                linuxWindows.setInputSession(linuxSessionId)
+                if (linuxSessionId != null) host.bringToFront()
                 val cursor = message.optJSONObject("cursor")
                 if (cursor != null && viewportWidth > 0f && viewportHeight > 0f) {
                     val x = cursor.optDouble("x")
@@ -296,6 +303,7 @@ internal class DesktopInputController(
 
     override fun key(event: KeyEvent) {
         if (paused || !trustedDesktop()) return
+        if (linuxWindows.hasInputSession()) { linuxWindows.dispatchGlobalKey(event); return }
         val keyId = BrowserKeyId(event.keyCode, event.deviceId, event.scanCode)
         if (event.action == KeyEvent.ACTION_UP && keyId in browserKeyRoutes) {
             browserKeyRoutes.remove(keyId)

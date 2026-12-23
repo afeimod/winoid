@@ -1,0 +1,89 @@
+{
+  "id": 1,
+  "name": "Winoid Keyboard and Mouse",
+  "cursorSpeed": 1.0,
+  "elements": [
+    {
+      "type": "D_PAD",
+      "shape": "CIRCLE",
+      "toggleSwitch": false,
+      "x": 0.16,
+      "y": 0.7,
+      "scale": 1.5,
+      "text": "",
+      "iconId": 0,
+      "bindings": [
+        "KEY_W",
+        "KEY_D",
+        "KEY_S",
+        "KEY_A"
+      ]
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "toggleSwitch": false,
+      "x": 0.82,
+      "y": 0.76,
+      "scale": 1,
+      "text": "Space",
+      "iconId": 0,
+      "bindings": [
+        "KEY_SPACE"
+      ]
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "toggleSwitch": false,
+      "x": 0.91,
+      "y": 0.61,
+      "scale": 1,
+      "text": "Enter",
+      "iconId": 0,
+      "bindings": [
+        "KEY_ENTER"
+      ]
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "toggleSwitch": false,
+      "x": 0.7,
+      "y": 0.85,
+      "scale": 1,
+      "text": "LMB",
+      "iconId": 0,
+      "bindings": [
+        "MOUSE_LEFT_BUTTON"
+      ]
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "toggleSwitch": false,
+      "x": 0.88,
+      "y": 0.88,
+      "scale": 1,
+      "text": "RMB",
+      "iconId": 0,
+      "bindings": [
+        "MOUSE_RIGHT_BUTTON"
+      ]
+    },
+    {
+      "type": "BUTTON",
+      "shape": "CIRCLE",
+      "toggleSwitch": false,
+      "x": 0.08,
+      "y": 0.18,
+      "scale": 1,
+      "text": "Esc",
+      "iconId": 0,
+      "bindings": [
+        "KEY_ESC"
+      ]
+    }
+  ],
+  "controllers": []
+}

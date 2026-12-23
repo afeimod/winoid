@@ -298,6 +298,8 @@
     {id:'recycle',icon:'recycle',label:()=>t('回收站','Recycle Bin'),app:'explorer',args:'recycle'},
     {id:'ie',icon:'ie',label:()=> 'LinBrowser',app:'iexplore'},
     {id:'media',icon:'media',label:()=>t('视频播放器','Video Player'),app:'video'},
+    {id:'linux-terminal',icon:'linux-terminal',label:()=>t('Winoid 终端','Winoid Terminal'),app:'terminal'},
+    {id:'linux-x11',icon:'linux-x11',label:()=>t('X11 显示','X11 Display'),app:'x11'},
     {id:'anwindmusic',icon:'anwindmusic',label:()=>t('AnWind 音乐','AnWind Music'),app:'music'},
     {id:'qq2009',icon:'assets/qq2009/mainpanel-icons/SideBar/QQBtn.png',label:()=>t('QQ2009 本地 AI','QQ2009 Local AI'),app:'qq2009'},
     {id:'qq-game-hall',icon:'assets/qq-game-hall/qq-games-logo.png',label:()=>t('QQ游戏大厅','QQ Game Hall'),app:'qq-game-hall'}
@@ -650,8 +652,9 @@
   function syncDesktopInput(){
     const active=XP.activeWindow,body=!drag?.menuSizing&&active&&!active.minimized?active.body:null;
     const appSessionId=body?.querySelector('.android-window-app')?.dataset.appSessionId||'';
-    const target=appSessionId?'appWindow':body?.querySelector('.app-ie-reference')?'browser':'desktop';
-    const state={type:'desktopInput',action:'state',target,appSessionId,viewport:{width:innerWidth,height:innerHeight},cursor:XP.cursorState(),mouseControlMode:getSetting('inputMode','direct')==='trackpad'?'trackpad':'touch',mouseCursorEnabled:getSetting('mouseCursorEnabled',true)};
+    const linuxRoot=body?.querySelector('.linux-app'),linuxSessionId=linuxRoot?.dataset.linuxSessionId||'',linuxKind=linuxRoot?.dataset.linuxKind||'';
+    const target=linuxSessionId?'linux':appSessionId?'appWindow':body?.querySelector('.app-ie-reference')?'browser':'desktop';
+    const state={type:'desktopInput',action:'state',target,appSessionId,linuxSessionId,linuxKind,viewport:{width:innerWidth,height:innerHeight},cursor:XP.cursorState(),mouseControlMode:getSetting('inputMode','direct')==='trackpad'?'trackpad':'touch',mouseCursorEnabled:getSetting('mouseCursorEnabled',true)};
     const signature=JSON.stringify(state);if(signature!==lastInputState){lastInputState=signature;if(XP.nativeAvailable)nativeMessage(state);}
   }
   window.addEventListener('xp:input-settings',event=>{const d=event.detail||{};if(['touch','trackpad'].includes(d.mouseControlMode))saveSetting('inputMode',d.mouseControlMode==='trackpad'?'trackpad':'direct');if(typeof d.mouseCursorEnabled==='boolean')saveSetting('mouseCursorEnabled',d.mouseCursorEnabled);applySettings();});

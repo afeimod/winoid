@@ -1,0 +1,19 @@
+┌────────────────────────────────────────────┐
+│  Winoid 终端 · Termux 兼容命令环境         │
+└────────────────────────────────────────────┘
+  pkg install <包名>    安装软件包（apt 源）
+  pkg search <关键字>   搜索软件包
+  pkg update            更新软件源
+  winoid-mirror         检查/切换软件源
+  winoid-glibc          安装 glibc 运行环境
+  winoid-tarxz <文件>   导入 tar.xz 并重写应用路径
+  winoid-x11            启动内置 X11 桌面（可先 pkg install xfce4）
+  winoid-x11 doctor     检查 X11 组件与依赖
+  winoid-x11-stop       停止 X11 服务
+  start x11 / settings  打开 Winoid 桌面入口
+  help                  查看更多
+
+点击终端区域可唤起手机输入法；也可使用终端快捷菜单中的键盘按钮。
+
+欢迎使用 Winoid 终端。兼容 Termux 命令环境，应用专属工具统一使用 winoid-* 命令。
+旧版 linbox-* 命令仍保留为兼容别名。

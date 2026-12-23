@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "定时上下文压缩与失败重试",
-    "description": "每个 agent 累计 80 次 agent pre-step 后按强制策略压缩；失败时自动重试。依赖现有的 @deepseek-ai/dsh-compaction-basic 服务。",
+    "description": "按会话统计已提交的 agent step/start，每 80 步调用现有压缩后端执行强制上下文压缩，并对失败进行有限重试。",
     "detail": "docs/DETAIL.md"
   }
 }

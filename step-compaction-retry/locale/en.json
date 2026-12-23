@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Scheduled context compaction",
-    "description": "For each agent, runs a forced compaction every 80 agent pre-step events and retries failed attempts. Requires the existing @deepseek-ai/dsh-compaction-basic service.",
+    "description": "Counts durable agent step-start events per session and requests forced context compaction every 80 steps through the installed backend.",
     "detail": "docs/DETAIL.md"
   }
 }

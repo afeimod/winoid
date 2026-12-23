@@ -2,7 +2,7 @@
   "name": "@local/compaction-step-retry",
   "version": "1.0.0",
   "private": true,
-  "description": "Force a context compaction every 80 agent pre-steps and retry failed attempts.",
+  "description": "Force context compaction every 80 durable agent steps and retry failed attempts.",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -11,6 +11,7 @@
   },
   "files": [
     "index.js",
+    "cadence.js",
     "cordis.patch.yml",
     "locale/*.json",
     "docs/DETAIL.md",
@@ -24,7 +25,9 @@
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-agent": "0.2.2-rc.2",
-    "@deepseek-ai/dsh-compaction-basic": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-compaction": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-session-projection": "0.2.2-rc.2",
+    "zod": "^4.6.6",
     "@deepseek-ai/cordis": "~4.1.0"
   }
 }
