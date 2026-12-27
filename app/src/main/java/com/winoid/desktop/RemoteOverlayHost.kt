@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.View
 import android.widget.FrameLayout
 
@@ -35,22 +37,62 @@ internal class RemoteOverlayHost(context: Context, private val onFocus: () -> Un
     private var paused = false
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cursorBitmaps = mutableMapOf<String, android.graphics.Bitmap?>()
-    private val arrowBitmap by lazy {
-        runCatching {
-            context.assets.open("www/assets/cursors/xp-white-arrow.png").use { stream ->
-                android.graphics.BitmapFactory.decodeStream(stream)
-            }
-        }.getOrNull()
+    private val arrows = mutableMapOf<String, android.view.PointerIcon?>()
+    private var cursorTheme = "xp"
+    private val accents = mapOf("ink" to 0xFF637698, "glacier" to 0xFF358BFF, "mint" to 0xFF00B494,
+        "iris" to 0xFF9D62EF, "amber" to 0xFFED841D, "rose" to 0xFFE74A86,
+        "ivory" to 0xFF9F6B13, "ocean" to 0xFF087D98,
+        "cherry" to 0xFFD22D43, "citrus" to 0xFF567A12, "copper" to 0xFFAF532E,
+        "aurora" to 0xFF8249CE, "graphite" to 0xFF3E4857, "cobalt" to 0xFF315BF1)
+    private var pulseEnabled = false
+    private var pulseStart = 0L
+    private var pulseX = 0f
+    private var pulseY = 0f
+    private var tapX = 0f
+    private var tapY = 0f
+    private var tapCandidate = false
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    private fun motionEnabled() = !DesktopAppearanceState.reduceMotion && android.animation.ValueAnimator.areAnimatorsEnabled()
+
+    fun pulseAt(x: Float, y: Float) {
+        if (!pulseEnabled || !accepts(x, y) || !motionEnabled()) return
+        pulseX = x
+        pulseY = y
+        pulseStart = SystemClock.uptimeMillis()
+        invalidate()
     }
-    private val xpArrow by lazy {
-        arrowBitmap?.let { android.view.PointerIcon.create(it, 3f, 5f) }
+
+    private fun drawPulse(canvas: Canvas) {
+        if (pulseStart == 0L) return
+        val t = (SystemClock.uptimeMillis() - pulseStart) / 340f
+        if (t >= 1f || !motionEnabled() || !accepts(pulseX, pulseY)) {
+            pulseStart = 0L
+            return
+        }
+        val size = cursorWidth * cursorScale / (if (cursorKind == "default") 24f else 32f)
+        val radius = size * (4f + 14f * t * (2f - t))
+        pulsePaint.strokeWidth = 4f * size
+        pulsePaint.color = android.graphics.Color.WHITE
+        pulsePaint.alpha = ((1f - t) * 140).toInt()
+        canvas.drawCircle(pulseX, pulseY, radius, pulsePaint)
+        pulsePaint.strokeWidth = 2f * size
+        pulsePaint.color = accents[cursorTheme]?.toInt() ?: 0xFF3178CE.toInt()
+        pulsePaint.alpha = ((1f - t) * 255).toInt()
+        canvas.drawCircle(pulseX, pulseY, radius, pulsePaint)
+        postInvalidateOnAnimation()
     }
 
     override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): android.view.PointerIcon? {
         if (!accepts(event.getX(pointerIndex), event.getY(pointerIndex))) return null
         val resolved = super.onResolvePointerIcon(event, pointerIndex)
         val defaultArrow = android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_ARROW)
-        return if (resolved == null || resolved == defaultArrow) xpArrow ?: resolved else resolved
+        if (resolved != null && resolved != defaultArrow) return resolved
+        return arrows.getOrPut(cursorTheme) {
+            val tip = if (cursorTheme == "xp") 0f else 2f
+            cursorBitmap("default")?.let { android.view.PointerIcon.create(it, tip, tip) }
+        } ?: resolved
     }
 
     init {
@@ -89,12 +131,15 @@ internal class RemoteOverlayHost(context: Context, private val onFocus: () -> Un
                     kind: String = "default", showCursor: Boolean = true,
                     hotspotX: Float = 3f, hotspotY: Float = 5f,
                     scale: Float = 1f, width: Float = 24f, height: Float = 24f,
-                    enabled: Boolean = true, inputHoles: List<RectF> = emptyList()): Boolean {
+                    theme: String = "xp", enabled: Boolean = true, inputHoles: List<RectF> = emptyList(),
+                    pulse: Boolean = false): Boolean {
         // Hit-test occluders only at DOWN: changing focus/popups must not steal an owned drag.
         // Only changes to the actual child transform, visibility, or routing mode cancel it.
         val cancelsContact = AppWindowTouchLayout.cancelsContact(visible, trackpad, isTrackpad,
             pageBounds(slot), pageBounds(rect))
         if (cancelsContact) cancelGesture()
+        pulseEnabled = pulse
+        if (!pulse || cancelsContact) pulseStart = 0L
         slot = RectF(rect)
         visibleRect = RectF(clip)
         holes = occluders.map(::RectF)
@@ -104,6 +149,7 @@ internal class RemoteOverlayHost(context: Context, private val onFocus: () -> Un
         cursorX = x
         cursorY = y
         cursorKind = kind.takeIf { it in CURSOR_KINDS } ?: "default"
+        cursorTheme = theme.takeIf { it in accents } ?: "xp"
         cursorVisible = showCursor
         cursorEnabled = enabled
         cursorHotspotX = hotspotX.takeIf(Float::isFinite)?.coerceIn(0f, 256f) ?: 0f
@@ -172,6 +218,7 @@ internal class RemoteOverlayHost(context: Context, private val onFocus: () -> Un
         canvas.clipRect(visibleRect)
         holes.forEach { canvas.clipOutRect(it) }
         super.dispatchDraw(canvas)
+        drawPulse(canvas)
         if (cursorEnabled && cursorVisible && visibleAt(cursorX, cursorY)) drawDesktopCursor(canvas)
         canvas.restoreToCount(save)
     }
@@ -206,12 +253,13 @@ internal class RemoteOverlayHost(context: Context, private val onFocus: () -> Un
                 paint.strokeWidth = 2f * scale
                 paint.color = android.graphics.Color.rgb(196, 216, 244)
                 canvas.drawOval(ring, paint)
-                paint.color = android.graphics.Color.rgb(21, 86, 172)
-                val rotation = (android.os.SystemClock.uptimeMillis() % 720L) * .5f
+                paint.color = accents[cursorTheme]?.toInt() ?: android.graphics.Color.rgb(21, 86, 172)
+                val motion = motionEnabled()
+                val rotation = if (motion) (SystemClock.uptimeMillis() % 720L) * .5f else 0f
                 canvas.drawArc(ring, rotation, 110f, false, paint)
                 // This overlay is above the WebView: its busy animation needs
                 // native frame invalidation even while the pointer is still.
-                postInvalidateOnAnimation()
+                if (motion) postInvalidateOnAnimation()
             }
         } else {
             val cx = width / 2f
@@ -233,7 +281,10 @@ internal class RemoteOverlayHost(context: Context, private val onFocus: () -> Un
     }
 
     private fun cursorBitmap(kind: String): android.graphics.Bitmap? {
-        val asset = when (kind) {
+        val asset = if (cursorTheme != "xp") {
+            val shape = if (kind == "progress") "default" else kind
+            "$cursorTheme/$shape.png"
+        } else when (kind) {
             "default", "pointer" -> "xp-white-arrow.png"
             "move" -> "xp-move.png"
             "ns-resize" -> "xp-size-ns.png"
@@ -264,6 +315,9 @@ internal class RemoteOverlayHost(context: Context, private val onFocus: () -> Un
             parent?.requestDisallowInterceptTouchEvent(true)
             active?.requestFocus()
             ownedTouch = true
+            tapCandidate = pulseEnabled
+            tapX = event.x
+            tapY = event.y
             rememberTouch(event)
             val accepted = super.dispatchTouchEvent(event)
             if (!accepted) finishGesture()
@@ -272,7 +326,11 @@ internal class RemoteOverlayHost(context: Context, private val onFocus: () -> Un
         }
         if (!ownedTouch) return false
         rememberTouch(event)
-        super.dispatchTouchEvent(event)
+        if (tapCandidate && (event.pointerCount > 1 || kotlin.math.abs(event.x - tapX) > slop ||
+                kotlin.math.abs(event.y - tapY) > slop)) tapCandidate = false
+        val accepted = super.dispatchTouchEvent(event)
+        if (accepted && ownedTouch && tapCandidate && event.actionMasked == MotionEvent.ACTION_UP &&
+            event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()) pulseAt(event.x, event.y)
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) finishGesture()
         return true
     }

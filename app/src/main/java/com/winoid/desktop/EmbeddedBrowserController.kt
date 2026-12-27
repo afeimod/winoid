@@ -169,7 +169,13 @@ internal class EmbeddedBrowserController(
         desktopWidth = desktop.width; desktopHeight = desktop.height; desktopLeft = desktop.left; desktopTop = desktop.top
         layoutValid = true
         host.applyLayout(rect, clip, holes, visible, trackpad,
-            (cursorX*factor+xOffset).toFloat(), (cursorY*factor+yOffset).toFloat())
+            (cursorX*factor+xOffset).toFloat(), (cursorY*factor+yOffset).toFloat(),
+            theme = cursor.optString("theme", "xp"), kind = cursor.optString("kind", "default"), showCursor = cursor.optBoolean("visible", true),
+            hotspotX = cursor.optDouble("hotspotX", 0.0).toFloat() * scale,
+            hotspotY = cursor.optDouble("hotspotY", 0.0).toFloat() * scale,
+            scale = cursor.optDouble("scale", 1.0).toFloat(),
+            width = cursor.optDouble("width", 24.0).toFloat() * scale,
+            height = cursor.optDouble("height", 24.0).toFloat() * scale)
         return state()
     }
 

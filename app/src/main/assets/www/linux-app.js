@@ -10,6 +10,7 @@
     terminal: { title: () => t('Winoid 终端', 'Winoid Terminal'), icon: 'linux-terminal', width: 780, height: 500 },
     x11: { title: () => t('X11 显示', 'X11 Display'), icon: 'linux-x11', width: 880, height: 580 }
   };
+  const busyPhases = ['attached', 'waiting_layout', 'preparing', 'installing', 'starting', 'connecting'];
   const request = (kind, action, fields = {}) => Promise.resolve().then(() => XP.browserRequest('linux', { ...fields, kind, action }));
   const round = value => Math.round(value * 100) / 100;
   const rectOf = node => { const r = node.getBoundingClientRect(); return { x: round(r.left), y: round(r.top), width: round(r.width), height: round(r.height) }; };
@@ -37,18 +38,111 @@
     root.dataset.linuxKind = kind;
     slot.tabIndex = 0; slot.setAttribute('aria-label', def.title());
     const hint = E('div', 'linux-hint'), description = E('p', '', t('正在等待 Android Linux 会话…', 'Waiting for the Android Linux session…'));
-    hint.append(XP.image(def.icon, 'linux-hint-icon'), E('strong', '', def.title()), description);
-    const retry = E('button', 'xp-button linux-retry', t('重试连接', 'Retry connection')); retry.type = 'button'; retry.hidden = true;
-    slot.append(hint);
-    const status = E('div', 'linux-status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.textContent = description.textContent;
-    root.append(slot, retry, status);
+    const card = E('div', 'linux-card'), mark = E('div', 'linux-mark');
+    mark.append(XP.image(def.icon, 'linux-hint-icon'));
+    const title = E('h2', '', def.title()), meter = E('div', 'linux-meter');
+    const terminal = kind === 'terminal';
+    const badge = E('span', 'linux-card-badge', terminal ? t('本地终端', 'LOCAL TERMINAL') : 'X11 · :13');
+    const steps = E('ol', 'linux-steps'); steps.setAttribute('aria-label', t('启动阶段', 'Startup stages'));
+    for (const [index, label] of [t('准备环境', 'Prepare'), t('启动服务', 'Launch'), t('连接显示', 'Connect')].entries()) {
+      const step = E('li');
+      step.append(E('span', 'linux-step-index', String(index + 1).padStart(2, '0')), E('span', '', label));
+      steps.append(step);
+    }
+    meter.append(E('span')); meter.setAttribute('role', 'progressbar');
+    meter.setAttribute('aria-label', t('启动进度', 'Startup progress'));
+    const percentLabel = E('span', 'linux-percent'), meterRow = E('div', 'linux-progress');
+    percentLabel.setAttribute('aria-hidden', 'true'); meterRow.append(meter, percentLabel);
+    const retry = E('button', 'linux-retry', t('重试连接', 'Retry connection'));
+    retry.type = 'button'; retry.hidden = true;
+    card.append(badge, mark, title, description); if (!terminal) card.append(steps);
+    card.append(meterRow); hint.append(card); slot.append(hint);
+    const bar = E('div', 'linux-title-actions'), status = E('div', 'linux-status'), tools = E('div', 'linux-tools');
+    status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+    status.setAttribute('aria-atomic', 'true');
+    const indicator = E('div', 'linux-indicator');
+    indicator.append(E('span', 'linux-dot'), status); bar.append(indicator, retry, tools); root.append(slot);
+    function shortcut(name, label, path, run) {
+      const button = E('button', 'linux-tool'); button.type = 'button'; button.dataset.action = name;
+      button.title = label; button.setAttribute('aria-label', label);
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+      const line = document.createElementNS(svg.namespaceURI, 'path'); line.setAttribute('d', path);
+      svg.append(line); button.append(svg); tools.append(button);
+      button.onclick = () => { if (run) run(); else action(name); };
+      return button;
+    }
+    const peer = terminal ? 'x11' : 'terminal';
+    shortcut(peer, definitions[peer].title(), terminal ? 'M2 4h20v13H2z M12 17v4m-5 0h10' : 'M3 4h18v16H3z M7 9l3 3-3 3m6 0h4', () => XP.launch(peer));
+    shortcut('keyboard', t('键盘', 'Keyboard'), 'M2 5h20v14H2z M6 9h.5m3 0h.5m3 0h.5m3 0h.5M6 12h.5m3 0h.5m3 0h.5m3 0h.5M8 15h8');
+    if (terminal) shortcut('toggleSymbolLayer', t('符号键栏', 'Symbol keys'), 'M9 3L6 21M18 3l-3 18M4 9h17M3 15h17');
+    else shortcut('rotate', t('旋转显示', 'Rotate display'), 'M4 11a8 8 0 1 1 2 7M4 5v6h6');
+    shortcut(terminal ? 'settings' : 'requestSettings', t('设置', 'Settings'), 'M3 6h5m4 0h9M3 12h12m4 0h2M3 18h3m4 0h11M8 4h4v4H8zM15 10h4v4h-4zM6 16h4v4H6z');
+    const fullscreenTool = shortcut('fullscreen', t('全屏', 'Full screen'), 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6', () => action('fullscreen', { enabled: !win.desktopFullscreen }));
     let win, sessionId = '', state = null, closed = false, starting = null, actionBusy = false, frame = 0, seq = 0;
     let lastSignature = '', lastSent = 0, layoutVisible = false, pendingMove = null;
+    let primaryAction = '', pendingAction = '';
     const pointers = new Map(), pressedKeys = new Map();
+    function syncTools() {
+      tools.hidden = !sessionId;
+      retry.disabled = actionBusy || !!starting;
+      retry.dataset.pending = String(!!pendingAction && pendingAction === primaryAction);
+      for (const button of tools.children) {
+        const name = button.dataset.action;
+        button.dataset.pending = String(name === pendingAction);
+        button.disabled = name !== peer && (actionBusy || (!state?.ready && state?.status !== 'ready' && ['keyboard','toggleSymbolLayer','rotate'].includes(name)));
+        if (name === 'toggleSymbolLayer') button.setAttribute('aria-pressed', String(!!state?.symbols));
+        if (name === 'fullscreen') {
+          button.title = win?.desktopFullscreen ? t('退出全屏', 'Exit full screen') : t('全屏', 'Full screen');
+          button.setAttribute('aria-label', button.title);
+          button.setAttribute('aria-pressed', String(!!win?.desktopFullscreen));
+        }
+      }
+    }
+    function present(phase, text, progress, requestFailed = false) {
+      const changed = root.dataset.state !== phase;
+      root.dataset.state = bar.dataset.state = phase;
+      root.dataset.busy = bar.dataset.busy = String(busyPhases.includes(phase));
+      if (changed) {
+        title.textContent = ({
+          error: terminal ? t('终端暂不可用', 'Terminal unavailable') : t('X11 暂不可用', 'X11 unavailable'),
+          stopped: t('终端会话已结束', 'Terminal session ended'),
+          disconnected: t('启动 X11 显示', 'Start X11 Display'),
+          preparing: t('准备 Linux 环境', 'Prepare Linux'), installing: t('安装 Linux 组件', 'Install Linux components'),
+          connecting: t('连接 X11 显示', 'Connect X11 Display')
+        })[phase] || def.title();
+      }
+      if (status.textContent !== text) status.textContent = status.title = description.textContent = text;
+      hint.hidden = phase === 'ready';
+      meterRow.hidden = !busyPhases.includes(phase);
+      const percent = Number.isFinite(progress) ? Math.round(Math.max(0, Math.min(1, progress)) * 100) : null;
+      meter.classList.toggle('measured', percent !== null);
+      meter.firstChild.style.width = percent === null ? '' : percent + '%';
+      percentLabel.hidden = percent === null;
+      percentLabel.textContent = percent === null ? '' : percent + '%';
+      if (percent === null) meter.removeAttribute('aria-valuenow'); else meter.setAttribute('aria-valuenow', String(percent));
+      const current = ['attached', 'waiting_layout', 'preparing', 'installing'].includes(phase) ? 0 : phase === 'starting' && sessionId ? 1 : phase === 'connecting' ? 2 : -1;
+      for (const [index, step] of [...steps.children].entries()) {
+        if (index === current) step.setAttribute('aria-current', 'step'); else step.removeAttribute('aria-current');
+        step.classList.toggle('complete', index < current);
+        step.firstChild.textContent = index < current ? '✓' : String(index + 1).padStart(2, '0');
+      }
+      primaryAction = '';
+      if (XP.nativeAvailable) {
+        if (phase === 'error' && !sessionId) primaryAction = 'attach';
+        else if (requestFailed) primaryAction = 'state';
+        else if (!terminal && (['disconnected','error'].includes(phase) || state?.canReconnect && phase === 'connecting')) primaryAction = 'startX11';
+        else if (terminal && phase === 'stopped') primaryAction = 'recreate';
+      }
+      retry.hidden = !primaryAction;
+      retry.textContent = ({
+        attach: t('重试连接', 'Retry connection'), state: t('刷新状态', 'Refresh state'), recreate: t('新建会话', 'New session'),
+        startX11: phase === 'error' ? t('重试启动', 'Try again') : phase === 'connecting' ? t('重新连接', 'Reconnect') : t('启动 X 服务', 'Start X server')
+      })[primaryAction] || '';
+      syncTools();
+    }
     function report(error) {
-      if (closed) return;
-      const text = errorText(error); root.dataset.state = 'error'; status.textContent = text;
-      description.textContent = text; hint.hidden = false; retry.hidden = !XP.nativeAvailable || !!sessionId;
+      if (!closed) present('error', errorText(error), undefined, true);
     }
     function post(type, fields) {
       try {
@@ -70,57 +164,59 @@
       state = next;
       if (next.error) { report({ code: next.error }); return true; }
       const ready = next.ready === true || next.status === 'ready';
-      root.dataset.state = ready ? 'ready' : String(next.status || 'attached');
+
       const labels = {
         attached: t('已连接原生会话，等待运行状态。', 'Native session attached; waiting for runtime state.'),
         preparing: t('正在准备 Linux 环境…', 'Preparing the Linux environment…'),
         installing: t('正在安装 Linux 环境…', 'Installing the Linux environment…'),
-        starting: t('正在启动 Linux 会话…', 'Starting the Linux session…'),
+        starting: terminal ? t('正在启动终端会话…', 'Starting the terminal session…') : t('正在启动 X 服务…', 'Starting the X server…'),
         waiting_layout: t('正在准备显示区域…', 'Preparing the display area…'),
-        disconnected: t('X11 客户端尚未连接。可在终端启动 X11 应用。', 'No X11 client is connected. Start an X11 app from the terminal.'),
-        stopped: t('Linux 会话已停止，可从窗口菜单重建会话。', 'The Linux session has stopped. Recreate it from the window menu.'),
+        disconnected: t('等待 X 服务', 'Waiting for the X server'),
+        connecting: t('正在连接 X 服务…', 'Connecting to the X server…'),
+        stopped: t('Linux 会话已停止。可以新建会话继续。', 'The Linux session has stopped. Start a new session to continue.'),
         ready: kind === 'terminal' ? t('Winoid 终端已就绪；点击终端区域可打开手机输入法。', 'Winoid Terminal ready. Tap the terminal area to open the phone keyboard.') : t('原生 X11 显示已就绪', 'Native X11 display ready')
       };
       const text = String(next.message || next.detail || labels[ready ? 'ready' : next.status] || labels.attached);
-      status.textContent = text; description.textContent = text; hint.hidden = ready; retry.hidden = true;
+      present(ready ? 'ready' : String(next.status || 'attached'), text, next.progress);
       layout(true); return true;
     }
     function start() {
       if (closed || starting || sessionId) return starting || Promise.resolve(state);
       if (!XP.nativeAvailable) { report({ code: 'unsupported' }); return Promise.resolve(null); }
-      retry.hidden = true; root.dataset.state = 'starting';
+      present('starting', t('正在连接 Android…', 'Connecting to Android…'));
       starting = request(kind, 'attach', { language: XP.lang || 'zh-CN' }).then(result => {
         const next = result?.state || result;
         if (closed) { if (next?.sessionId) request(kind, 'detach', { sessionId: next.sessionId }).catch(() => {}); return null; }
         if (!accept(result)) throw Object.assign(new Error('invalid_session'), { code: 'invalid_session' });
         return state;
-      }).catch(error => { report(error); return null; }).finally(() => { starting = null; });
+      }).catch(error => { report(error); return null; }).finally(() => { starting = null; syncTools(); });
       return starting;
     }
     async function action(name, fields = {}) {
-      if (closed || actionBusy) return null;
+      if (!name || closed || actionBusy) return null;
       if (!sessionId) await start();
-      if (closed || !sessionId) return null;
-      actionBusy = true;
+      if (closed || !sessionId || actionBusy) return null;
+      actionBusy = true; pendingAction = name; syncTools();
       try {
         if (name === 'recreate' || name === 'rotate') cancelPointers();
         const result = await request(kind, name, { ...fields, sessionId });
         accept(result, name === 'recreate'); return result;
       } catch (error) { report(error); return null; }
-      finally { actionBusy = false; }
+      finally { actionBusy = false; pendingAction = ''; syncTools(); }
     }
     function menuItems() {
       const disabled = !XP.nativeAvailable || !sessionId || !!starting || actionBusy;
       const item = (label, name) => ({ label, disabled, action: () => action(name) });
       return [
+        { label: definitions[peer].title(), action: () => XP.launch(peer) },
         item(t('设置…', 'Settings…'), kind === 'x11' ? 'requestSettings' : 'settings'),
         item(t('键盘', 'Keyboard'), 'keyboard'),
         { separator: true },
         item(t('复制', 'Copy'), 'copy'), item(t('粘贴', 'Paste'), 'paste'),
-        ...(kind === 'terminal' ? [
+        ...(terminal ? [
           item(t('减小字号', 'Decrease font size'), 'fontDecrease'), item(t('增大字号', 'Increase font size'), 'fontIncrease'),
           item(t('符号键栏', 'Symbol keys'), 'toggleSymbolLayer'), item(t('重建会话', 'Recreate session'), 'recreate')
-        ] : [item(t('旋转显示', 'Rotate display'), 'rotate')]),
+        ] : [item(t('旋转显示', 'Rotate display'), 'rotate'), ...(primaryAction === 'startX11' ? [item(retry.textContent, 'startX11')] : [])]),
         { label: win?.desktopFullscreen ? t('退出全屏', 'Exit full screen') : t('全屏', 'Full screen'), disabled, action: () => action('fullscreen', { enabled: !win.desktopFullscreen }) },
         { separator: true },
         { label: t('刷新状态', 'Refresh state'), disabled: !XP.nativeAvailable || !!starting || actionBusy, action: () => sessionId ? action('state') : start() }
@@ -135,6 +231,7 @@
         const z = Number(getComputedStyle(own).zIndex) || 0;
         const nodes = [...document.querySelectorAll('.xp-window')].filter(node => node !== own && shown(node) && (Number(getComputedStyle(node).zIndex) || 0) >= z);
         nodes.push(...own.querySelectorAll('.resize-grip'), ...document.querySelectorAll('#start-menu,#programs-menu,#context-menu,#tray-popup,#notification,#taskbar,.xp-popup'));
+        if (win.desktopFullscreen) nodes.unshift(fullscreenTool);
         function collect(source, target) {
           for (const node of new Set(source)) {
             if (!shown(node)) continue;
@@ -146,6 +243,7 @@
         }
         collect(nodes, occluders);
         inputHoles.push(...(XP.music?.lyricInputRegions?.(rect) || []).slice(0, 12));
+        if (win.desktopFullscreen) collect([fullscreenTool], inputHoles);
         collect(own.querySelectorAll('.resize-handle,.resize-grip'), inputHoles);
       }
       return { viewport: { width: innerWidth, height: innerHeight }, rect, occluders, inputHoles, visible, active: visible && XP.activeWindow?.id === win.id, fullscreen: !!win.desktopFullscreen, trackpad: XP.getSetting?.('inputMode', 'direct') === 'trackpad', cursor: XP.cursorState?.() || { x: 0, y: 0, visible: false } };
@@ -221,7 +319,7 @@
       else if (d.event === 'close') win.close();
       else if (d.event === 'state') accept(d.state);
       else if (d.event === 'fullscreen') {
-        win.setDesktopFullscreen?.(typeof d.enabled === 'boolean' ? d.enabled : d.message === 'true', { source: 'native' }); layout(true);
+        win.setDesktopFullscreen?.(typeof d.enabled === 'boolean' ? d.enabled : d.message === 'true', { source: 'native' }); syncTools(); layout(true);
       }
     }
     function destroy() {
@@ -236,11 +334,11 @@
       delete root.dataset.linuxSessionId; XP.syncDesktopInput?.();
     }
     function visibility() { cancelPointers(); releaseKeys(); layout(true); }
-    win = XP.openWindow({ id: 'linux-' + kind, title: def.title(), icon: def.icon, width: def.width, height: def.height, minWidth: 320, minHeight: 240, content: root, windowMenuItems: menuItems,
+    win = XP.openWindow({ id: 'linux-' + kind, title: def.title(), icon: def.icon, width: def.width, height: def.height, minWidth: 320, minHeight: 240, windowClass: 'linux-window', content: root, titlebarContent: bar, windowMenuItems: menuItems,
       onClose: destroy, onDesktopFullscreenChanged: enabled => action('fullscreen', { enabled })
     });
     const controller = { win, action, get sessionId() { return sessionId; }, get state() { return state; } }; controllers.set(kind, controller);
-    retry.onclick = start;
+    retry.onclick = () => primaryAction === 'attach' ? start() : action(primaryAction);
     slot.addEventListener('xp:desktop-pointer', desktopInput);
     for (const type of ['pointerdown', 'contextmenu', 'wheel']) slot.addEventListener(type, pointerInput, { capture: true, passive: false });
     for (const type of ['pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, pointerInput, { capture: true, passive: false });
@@ -252,6 +350,7 @@
       if (!win.el.isConnected) { destroy(); return; }
       layout(); flushMove(); frame = requestAnimationFrame(tick);
     }
+    present('starting', description.textContent);
     frame = requestAnimationFrame(tick); win.ready = start();
     return win;
   }

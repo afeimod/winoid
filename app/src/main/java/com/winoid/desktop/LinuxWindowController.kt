@@ -17,7 +17,10 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.webkit.JavaScriptReplyProxy
 import com.winoid.desktop.apps.terminal.*
+import com.winoid.desktop.apps.terminal.termux.TermuxBootstrapInstaller
 import com.winoid.desktop.apps.x11.WinoidX11Content
+import com.winoid.desktop.apps.x11.X11Startup
+import com.winoid.desktop.apps.x11.X11WindowController
 import com.winoid.desktop.apps.x11.integration.X11Integration
 import org.json.JSONObject
 import java.util.UUID
@@ -29,7 +32,7 @@ internal class LinuxWindowController(
     private val desktop: View,
     private val sendEvent: (JSONObject) -> Unit
 ) {
-    private inner class Session(val kind: String) {
+    private inner class Session(val kind: String, val english: Boolean) {
         val id = UUID.randomUUID().toString()
         val host = RemoteOverlayHost(activity) { emit(this, "focus") }
         var view: ComposeView? = null
@@ -45,6 +48,7 @@ internal class LinuxWindowController(
         var fullscreen = false
         var lastState = ""
         val pointer = MusicPointerStream()
+        var pointerTargetsRenderer = false
         val heldKeys = linkedMapOf<Int, KeyEvent>()
         init {
             host.setDirectTouchEnabled(true)
@@ -52,7 +56,7 @@ internal class LinuxWindowController(
             view = ComposeView(activity).apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
                 setContent {
-                    DesktopAppearance {
+                    CompositionLocalProvider(LocalLinuxEnglish provides english) { DesktopAppearance {
                         MaterialTheme {
                             Box(Modifier.fillMaxSize()) {
                                 if (settings && kind == "terminal") TerminalSettingsScreen(onBack = { settings = false })
@@ -63,7 +67,7 @@ internal class LinuxWindowController(
                                 })
                             }
                         }
-                    }
+                    } }
                 }
             }
             // Composition starts only once the desktop has supplied real content bounds.
@@ -111,7 +115,7 @@ internal class LinuxWindowController(
                 val kind = m.optString("kind")
                 require(kind in setOf("terminal", "x11")) { "invalid_kind" }
                 sessions.values.filter { it.kind == kind }.toList().forEach { detach(it, closeSession = false) }
-                val s = Session(kind).also { sessions[it.id] = it }
+                val s = Session(kind, m.optString("language") == "en").also { sessions[it.id] = it }
                 data = state(s)
             } else {
                 val s = sessions[m.optString("sessionId")] ?: error("stale_session")
@@ -144,7 +148,7 @@ internal class LinuxWindowController(
                 val mapped = when (action) { "recreate" -> "newSession"; "keyboard" -> "toggleKeyboard"; else -> action }
                 require(TerminalQuickBus.dispatch(mapped)) { "terminal_not_ready" }
             } else when (action) {
-                "keyboard" -> showSystemKeyboard()
+                "startX11" -> X11Startup.start(activity)
                 "copy" -> X11Integration.copy()
                 "paste" -> X11Integration.paste()
                 "rotate" -> X11Integration.rotate()
@@ -180,7 +184,13 @@ internal class LinuxWindowController(
         val cursor = m.optJSONObject("cursor") ?: JSONObject()
         s.host.applyLayout(slot, clip, rects("occluders"), visible, m.optBoolean("trackpad"),
             (cursor.optDouble("x", 0.0)*s.factor+s.offsetX).toFloat(), (cursor.optDouble("y", 0.0)*s.factor+s.offsetY).toFloat(),
-            kind = cursor.optString("kind", "default"), showCursor = cursor.optBoolean("visible", true), inputHoles = rects("inputHoles"))
+            theme = cursor.optString("theme", "xp"), kind = cursor.optString("kind", "default"), showCursor = cursor.optBoolean("visible", true),
+            hotspotX = cursor.optDouble("hotspotX", 0.0).toFloat() * s.factor,
+            hotspotY = cursor.optDouble("hotspotY", 0.0).toFloat() * s.factor,
+            scale = cursor.optDouble("scale", 1.0).toFloat(),
+            width = cursor.optDouble("width", 24.0).toFloat() * s.factor,
+            height = cursor.optDouble("height", 24.0).toFloat() * s.factor,
+            inputHoles = rects("inputHoles"), pulse = cursor.optBoolean("pulse"))
         s.host.setPaused(paused)
         if (visible && s.view?.parent == null) s.host.setPage(s.view)
         if (s.active) inputSession = s.id
@@ -199,23 +209,41 @@ internal class LinuxWindowController(
         if (action == "move" && !owned && !s.host.accepts(x,y)) return
         emit(s, "focus")
         val p = s.host.pagePoint(x,y)
-        if (s.kind == "x11") {
+        // Keep a press on its original target across a connection change.
+        val renderer = s.kind == "x11" && X11Integration.connected
+        if (owned && (action == "move" || action == "up") && renderer != s.pointerTargetsRenderer) {
+            releaseInput(s)
+            return
+        }
+        if (action == "down" || action == "click" || action == "context") {
+            if (s.pointer.current != null) releaseInput(s)
+            s.pointerTargetsRenderer = renderer
+        }
+        if (renderer) {
             if (action == "down") s.pointer.begin(id,SystemClock.uptimeMillis(),m.optInt("button",0),p.first,p.second)
-            X11Integration.sendPointer(action,p.first/s.slot.width().coerceAtLeast(1f),p.second/s.slot.height().coerceAtLeast(1f),m.optInt("button",0),m.optDouble("deltaY",0.0).toFloat())
+            if (owned && action == "move") s.pointer.current?.let { it.x = p.first; it.y = p.second }
+            val sent = X11Integration.sendPointer(action,p.first/s.slot.width().coerceAtLeast(1f),p.second/s.slot.height().coerceAtLeast(1f),m.optInt("button",0),m.optDouble("deltaY",0.0).toFloat())
+            if (sent && (action == "click" || action == "context")) s.host.pulseAt(x, y)
             if (action == "up") s.pointer.finish(id) { }
             return
         }
         val view = s.view ?: return
-        fun dispatch(a: Int, press: MusicPointerStream.Press) {
+        fun dispatch(a: Int, press: MusicPointerStream.Press): Boolean {
             val ev = MotionEvent.obtain(press.downTime,SystemClock.uptimeMillis(),a,press.x,press.y,0)
             ev.source = InputDevice.SOURCE_TOUCHSCREEN
-            try { view.dispatchTouchEvent(ev) } finally { ev.recycle() }
+            return try { view.dispatchTouchEvent(ev) } finally { ev.recycle() }
         }
         when (action) {
-            "down" -> { releaseInput(s); val press=s.pointer.begin(id,SystemClock.uptimeMillis(),1,p.first,p.second); dispatch(MotionEvent.ACTION_DOWN,press) }
+            "down" -> { val press=s.pointer.begin(id,SystemClock.uptimeMillis(),1,p.first,p.second); dispatch(MotionEvent.ACTION_DOWN,press) }
             "move" -> s.pointer.current?.let { it.x=p.first;it.y=p.second;dispatch(MotionEvent.ACTION_MOVE,it) }
             "up" -> s.pointer.finish(id) { it.x=p.first;it.y=p.second;dispatch(MotionEvent.ACTION_UP,it) }
-            "click", "context" -> { val press=s.pointer.begin(id,SystemClock.uptimeMillis(),1,p.first,p.second);dispatch(MotionEvent.ACTION_DOWN,press);s.pointer.finish(id) { dispatch(MotionEvent.ACTION_UP,it) } }
+            "click", "context" -> {
+                val press = s.pointer.begin(id, SystemClock.uptimeMillis(), 1, p.first, p.second)
+                val accepted = dispatch(MotionEvent.ACTION_DOWN, press)
+                s.pointer.finish(id) {
+                    if (dispatch(MotionEvent.ACTION_UP, it) && accepted) s.host.pulseAt(x, y)
+                }
+            }
             "scroll" -> { val target = focusedLeaf(view); target?.scrollBy(0,m.optDouble("deltaY",0.0).toInt()) }
             else -> error("unsupported_action")
         }
@@ -286,20 +314,33 @@ internal class LinuxWindowController(
     }
     fun hideSystemKeyboard() { (activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(root.windowToken,0) }
     private fun releaseInput(s: Session) {
+        s.pointer.current?.let { press ->
+            s.pointer.finish(press.id) {
+                if (s.pointerTargetsRenderer) {
+                    X11Integration.sendPointer("cancel", press.x / s.slot.width().coerceAtLeast(1f),
+                        press.y / s.slot.height().coerceAtLeast(1f))
+                } else {
+                    val ev = MotionEvent.obtain(press.downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, press.x, press.y, 0)
+                    ev.source = InputDevice.SOURCE_TOUCHSCREEN
+                    try { s.view?.dispatchTouchEvent(ev) } finally { ev.recycle() }
+                }
+            }
+        }
         if (s.kind=="x11") {
-            X11Integration.sendPointer("cancel",0f,0f)
             s.heldKeys.values.toList().forEach { X11Integration.sendKey(KeyEvent.changeAction(it, KeyEvent.ACTION_UP)) }
         } else {
-            s.pointer.current?.let { press -> val ev=MotionEvent.obtain(press.downTime,SystemClock.uptimeMillis(),MotionEvent.ACTION_CANCEL,press.x,press.y,0); try { s.view?.dispatchTouchEvent(ev) } finally { ev.recycle() } }
             s.heldKeys.values.toList().forEach { s.view?.dispatchKeyEvent(KeyEvent.changeAction(it,KeyEvent.ACTION_UP)) }
         }
-        s.pointer.current?.let { s.pointer.finish(it.id) { } }; s.heldKeys.clear()
+        s.heldKeys.clear()
     }
     private fun invalidate(s: Session) { releaseInput(s);s.active=false;s.host.invalidateLayout() }
     private fun detach(s: Session, closeSession: Boolean = true) {
         releaseInput(s); if(inputSession==s.id) inputSession=null
         s.host.setPage(null);s.view?.disposeComposition();s.view=null;root.removeView(s.host);sessions.remove(s.id)
-        if(s.kind=="x11" && closeSession) X11Integration.closeWindow()
+        if (s.kind == "x11" && closeSession) {
+            X11Startup.reset()
+            X11Integration.closeWindow()
+        }
     }
     fun destroySession() { sessions.values.toList().forEach { detach(it, closeSession = false) } }
     fun onPause() { paused=true;sessions.values.forEach { releaseInput(it);it.host.setPaused(true) } }
@@ -309,16 +350,36 @@ internal class LinuxWindowController(
     private fun state(s: Session): JSONObject {
         var status = "starting"
         var message = ""
+        val result = JSONObject()
         if (s.kind == "x11") {
-            status = if (com.termux.x11.LorieView.connected()) "ready" else "disconnected"
+            status = when {
+                X11Integration.connected -> "ready"
+                X11Startup.failure != null -> "error"
+                X11Startup.busy -> X11Startup.phase.status
+                X11WindowController.isSessionAlive() -> "connecting"
+                else -> "disconnected"
+            }
+            result.put("canReconnect", status == "connecting" && !X11Startup.busy)
+            if (status == "error") message = X11Startup.failure?.message(s.english).orEmpty()
+            if (status == "preparing") {
+                (TermuxBootstrapInstaller.state.value as? TermuxBootstrapInstaller.InstallState.Installing)?.let {
+                    result.put("progress", it.progress.toDouble())
+                    if (!s.english) message = it.message
+                }
+            }
         } else {
-            when (val install = com.winoid.desktop.apps.terminal.termux.TermuxBootstrapInstaller.state.value) {
-                is com.winoid.desktop.apps.terminal.termux.TermuxBootstrapInstaller.InstallState.Failed -> { status = "error"; message = install.message }
-                is com.winoid.desktop.apps.terminal.termux.TermuxBootstrapInstaller.InstallState.Installing -> { status = "installing"; message = install.message }
+            result.put("symbols", TerminalQuickBus.symbolLayerActive)
+            when (val install = TermuxBootstrapInstaller.state.value) {
+                is TermuxBootstrapInstaller.InstallState.Failed -> { status = "error"; message = install.message }
+                is TermuxBootstrapInstaller.InstallState.Installing -> {
+                    status = "installing"
+                    if (!s.english) message = install.message
+                    result.put("progress", install.progress.toDouble())
+                }
                 else -> status = if (TermuxTerminalHolder.hasLiveSession()) "ready" else if (TermuxTerminalHolder.sessionFinished) "stopped" else "starting"
             }
         }
-        return JSONObject().put("kind", s.kind).put("sessionId", s.id).put("status", status).put("ready", status == "ready").put("message", message).put("fullscreen", s.fullscreen)
+        return result.put("kind", s.kind).put("sessionId", s.id).put("status", status).put("ready", status == "ready").put("message", message).put("fullscreen", s.fullscreen)
     }
     private fun emit(s:Session,event:String,extra:JSONObject?=null) { sendEvent(JSONObject().put("kind",s.kind).put("sessionId",s.id).put("event",event).put("state",state(s)).apply { extra?.keys()?.forEach { put(it,extra.get(it)) } }) }
     private fun number(m:JSONObject,key:String)=m.optDouble(key,Double.NaN).also { require(it.isFinite()) { "invalid_layout" } }

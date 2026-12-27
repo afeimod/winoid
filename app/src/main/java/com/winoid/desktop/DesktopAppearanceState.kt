@@ -14,6 +14,9 @@ internal object DesktopAppearanceState {
     var current by mutableStateOf<DesktopAppearanceMetrics?>(null)
         private set
 
+    var reduceMotion by mutableStateOf(false)
+        private set
+
     fun update(message: JSONObject, desktopWidthPx: Int): JSONObject {
         require(message.optString("action") == "set") { "unsupported_action" }
         val viewport = message.optJSONObject("viewport") ?: throw IllegalArgumentException("invalid_appearance")
@@ -21,6 +24,7 @@ internal object DesktopAppearanceState {
             number(message, "scale"), number(message, "fontScale"),
             number(viewport, "width"), number(viewport, "height"), desktopWidthPx
         )
+        reduceMotion = message.optBoolean("reduceMotion")
         current = next
         return JSONObject().put("scale", next.scale.toDouble()).put("fontScale", next.fontScale.toDouble())
             .put("density", next.density.toDouble())

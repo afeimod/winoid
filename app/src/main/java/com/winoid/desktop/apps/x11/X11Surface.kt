@@ -621,7 +621,7 @@ fun X11DisplayLayer(
             // ===== 等待页（未连接时覆盖；v6.5 仅全屏形态 —— 浮窗形态下
             //      全屏等待页会盖住底层页面，连接等待改为窗内提示） =====
             if (fullscreenLayout && connState != X11WindowController.State.Connected) {
-                WaitingPanel(connState)
+                X11WaitingPanel(connState)
             }
 
             // ===== v6.4：前缀构建进度悬浮卡（用户："容器创建时构建前缀的
@@ -688,65 +688,6 @@ fun X11DisplayLayer(
     //（全屏页 / 浮窗小窗 / 后台运行）任意页面均可经悬浮球 / 常驻通知
     // 打开设置；显示层内部不再调用，防双重弹窗。
 }
-
-@Composable
-private fun WaitingPanel(state: X11WindowController.State) {
-    val theme = LocalWinTheme.current
-    val context = LocalContext.current
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xF2000000))
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = if (state == X11WindowController.State.Waiting) "正在连接 X 服务…"
-            else "未发现 X 服务",
-            color = Color.White,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "在终端执行以下命令启动 X 服务（本界面将自动亮起）：",
-            color = Color(0xFFB8C4CE),
-            fontSize = 12.sp,
-            lineHeight = 17.sp
-        )
-        Spacer(Modifier.height(6.dp))
-        val steps = listOf(
-            "winoid-x11 :13                  # 启动 X 服务并自动打开本窗口",
-            "env DISPLAY=:13 xfce4-session   # 未自动启动桌面时手动执行",
-            "glibc-runner -d1280x720 game.exe  # 游戏按指定分辨率全屏渲染",
-            "winoid-x11 doctor              # 连不上时一键体检"
-        )
-        steps.forEach { line ->
-            Text(
-                text = line,
-                color = Color(0xFF9FE29F),
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF14231A), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = { X11Desktop.open(context) }) {
-            Text("打开兼容全屏模式", fontSize = 12.sp)
-        }
-        Text(
-            text = "兼容模式 = 独立全屏 Activity（排查渲染异常时使用）",
-            color = Color(0xFF8A97A3),
-            fontSize = 10.sp
-        )
-    }
-}
-
 
 /**
  * 智能鼠标桥（fix10）：Android 触摸 → X 真实鼠标事件。

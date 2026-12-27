@@ -307,7 +307,7 @@ internal class ReferenceBrowserController(
             rect, clip, holes, visible, trackpad,
             (cursorX * factor + xOffset).toFloat(),
             (cursorY * factor + yOffset).toFloat(),
-            kind = cursor.optString("kind", "default"),
+            theme = cursor.optString("theme", "xp"), kind = cursor.optString("kind", "default"),
             showCursor = cursor.optBoolean("visible", true),
             hotspotX = (cursor.optDouble("hotspotX", 3.0).takeIf { it.isFinite() } ?: 3.0).toFloat() * factor.toFloat(),
             hotspotY = (cursor.optDouble("hotspotY", 5.0).takeIf { it.isFinite() } ?: 5.0).toFloat() * factor.toFloat(),

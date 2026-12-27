@@ -4,7 +4,7 @@ async function nativeDesktop(page) {
   await page.addInitScript(() => {
     localStorage.setItem('winoid.setting.welcomed', 'true');
     window.linuxCalls = [];
-    window.linuxModel = { next: 0, sessions: {}, attachDelay: 0, rejectAction: '', unready: false };
+    window.linuxModel = { next: 0, sessions: {}, attachDelay: 0, rejectAction: '', unready: false, actionDelay: 0 };
     const respond = (r, data = {}, error = null, delay = 0) => setTimeout(() => {
       if (r.requestId) WinoidNative.onmessage?.({ data: JSON.stringify({ type: r.type, requestId: r.requestId, ok: !error, ...(error ? { error } : { data }) }) });
     }, delay);
@@ -14,7 +14,7 @@ async function nativeDesktop(page) {
       if (r.type !== 'linux') return;
       if (r.action === 'attach') {
         const sessionId = `${r.kind}-${++linuxModel.next}`;
-        const state = { kind: r.kind, sessionId, status: linuxModel.unready ? 'installing' : 'ready' };
+        const state = { kind: r.kind, sessionId, status: linuxModel.unready ? (r.kind === 'x11' ? 'disconnected' : 'installing') : 'ready' };
         linuxModel.sessions[sessionId] = state; respond(r, { state }, null, linuxModel.attachDelay); return;
       }
       const state = linuxModel.sessions[r.sessionId];
@@ -22,7 +22,7 @@ async function nativeDesktop(page) {
       if (r.action === 'detach') { delete linuxModel.sessions[r.sessionId]; respond(r); return; }
       if (linuxModel.rejectAction === r.action) { respond(r, null, 'not_implemented'); return; }
       if (r.action === 'fullscreen') window.dispatchEvent(new CustomEvent('xp:linux', { detail: { kind: r.kind, sessionId: r.sessionId, event: 'fullscreen', enabled: r.enabled } }));
-      respond(r, { state });
+      respond(r, { state }, null, linuxModel.actionDelay);
     } };
   });
   await page.goto('/');
@@ -141,4 +141,119 @@ test('pointer release ordering, keyboard forwarding and minimize cancellation pr
   await page.evaluate(() => XP.getWindow('linux-terminal').close());
   await expect.poll(() => page.evaluate(() => linuxCalls.some(c => c.type === 'linux' && c.action === 'detach'))).toBe(true);
   expect((await lastLayout(page, 'terminal'))).toMatchObject({ visible: false, active: false });
+});
+
+async function setLinuxState(page, kind, status, extra = {}) {
+  await page.evaluate(({kind, status, extra}) => {
+    const sessionId = XP.linux.getSession(kind);
+    const state = { kind, sessionId, status, ...extra };
+    linuxModel.sessions[sessionId] = state;
+    window.dispatchEvent(new CustomEvent('xp:linux', { detail: { kind, sessionId, event: 'state', state } }));
+  }, { kind, status, extra });
+}
+
+test('X11 startup shows progress and retry while keeping the native viewport stationary', async ({ page }) => {
+  await nativeDesktop(page);
+  await page.evaluate(() => { linuxModel.unready = true; XP.launch('x11'); });
+  const win = surface(page, 'x11');
+  const panel = win.locator('.linux-app');
+  const retry = win.locator('.linux-retry');
+  await expect(retry).toHaveText('启动 X 服务');
+  const baseline = await win.locator('.linux-viewport').boundingBox();
+  const assertBounds = async () => expect(await win.locator('.linux-viewport').boundingBox()).toEqual(baseline);
+  await page.evaluate(() => { linuxModel.actionDelay = 200; });
+  await retry.click();
+  await expect(retry).toHaveAttribute('data-pending', 'true');
+  await expect(retry).toBeDisabled();
+  await expect(retry).toBeEnabled();
+  await setLinuxState(page, 'x11', 'attached');
+  await expect(win.locator('[aria-current=step]')).toContainText('准备环境');
+  await setLinuxState(page, 'x11', 'waiting_layout');
+  await expect(win.locator('[aria-current=step]')).toContainText('准备环境');
+  await setLinuxState(page, 'x11', 'preparing', { progress: 0.423 });
+  await expect(win.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '42');
+  await expect(win.locator('.linux-percent')).toHaveText('42%');
+  await expect(win.locator('[aria-current=step]')).toContainText('准备环境');
+  await assertBounds();
+  await setLinuxState(page, 'x11', 'starting');
+  await expect(win.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow', /.+/);
+  await expect(win.locator('[aria-current=step]')).toContainText('启动服务');
+  await setLinuxState(page, 'x11', 'connecting');
+  await expect(win.locator('.linux-steps .complete')).toHaveCount(2);
+  await expect(win.locator('[aria-current=step]')).toContainText('连接显示');
+  await setLinuxState(page, 'x11', 'connecting', { canReconnect: true });
+  await expect(retry).toHaveText('重新连接');
+  await setLinuxState(page, 'x11', 'error', { message: '启动脚本退出（状态码 1）' });
+  await expect(win.getByRole('heading')).toHaveText('X11 暂不可用');
+  await expect(win.locator('.linux-hint')).toContainText('状态码 1');
+  await expect(retry).toHaveText('重试启动');
+  await retry.click();
+  await expect.poll(() => page.evaluate(() => linuxCalls.filter(c => c.action === 'startX11').length)).toBe(2);
+  await expect(retry).toBeEnabled();
+  await assertBounds();
+  await setLinuxState(page, 'x11', 'ready');
+  await expect(panel).toHaveAttribute('data-state', 'ready');
+  await expect(win.locator('.linux-hint')).toBeHidden();
+  await expect(win.getByRole('button', { name: '键盘', exact: true })).toBeEnabled();
+  await assertBounds();
+});
+
+for (const [kind, theme] of [['terminal', 'xp'], ['x11', 'win12']]) {
+  test(kind + ' tools share the window menu row and leave the bottom to the native viewport', async ({ page }) => {
+    await page.addInitScript(theme => localStorage.setItem('winoid.setting.theme', JSON.stringify(theme)), theme);
+    await nativeDesktop(page);
+    await page.evaluate(kind => XP.launch(kind), kind);
+    const win = surface(page, kind);
+    const actions = win.locator('.xp-titlebar > .linux-title-actions');
+    const menu = win.locator('.xp-titlebar .win-menu');
+    const slot = win.locator('.linux-viewport');
+    const body = win.locator('.xp-window-body');
+    await expect(win.locator('.linux-app')).toHaveAttribute('data-state', 'ready');
+    await expect(actions.locator('.linux-tool:visible')).toHaveCount(5);
+    const [barBox, menuBox] = await Promise.all([actions.boundingBox(), menu.boundingBox()]);
+    expect(barBox.x + barBox.width).toBeLessThan(menuBox.x);
+    expect(barBox.y + barBox.height / 2).toBeCloseTo(menuBox.y + menuBox.height / 2, 0);
+    expect(await slot.boundingBox()).toEqual(await body.boundingBox());
+
+    await page.evaluate(kind => { XP.getWindow('linux-' + kind).el.style.width = '320px'; }, kind);
+    await expect(actions.locator('.linux-tool:visible')).toHaveCount(2);
+    const close = await win.locator('.win-close').boundingBox();
+    const frame = await win.boundingBox();
+    expect(close.x + close.width).toBeLessThan(frame.x + frame.width);
+    await menu.click();
+    const popup = page.locator('#context-menu');
+    await expect(popup.getByRole('menuitem', { name: kind === 'x11' ? 'Winoid 终端' : 'X11 显示', exact: true })).toBeVisible();
+    await expect(popup.getByRole('menuitem', { name: kind === 'x11' ? '旋转显示' : '符号键栏', exact: true })).toBeVisible();
+    await popup.getByRole('menuitem', { name: '全屏', exact: true }).click();
+
+    const exit = actions.getByRole('button', { name: '退出全屏', exact: true });
+    await expect(exit).toBeVisible();
+    expect(await slot.boundingBox()).toEqual(await win.boundingBox());
+    const exitBox = await exit.boundingBox();
+    await expect.poll(async () => (await lastLayout(page, kind))?.occluders).toContainEqual({
+      x: exitBox.x, y: exitBox.y, width: exitBox.width, height: exitBox.height
+    });
+    await exit.click();
+    await expect(win).not.toHaveClass(/desktop-fullscreen/);
+    expect(await slot.boundingBox()).toEqual(await body.boundingBox());
+  });
+}
+
+test('terminal tools reflect native symbol and session state without moving the viewport', async ({ page }) => {
+  await nativeDesktop(page);
+  await page.evaluate(() => XP.launch('terminal'));
+  const win = surface(page, 'terminal');
+  await expect(win.locator('.linux-app')).toHaveAttribute('data-state', 'ready');
+  const slot = win.locator('.linux-viewport');
+  const baseline = await slot.boundingBox();
+  const symbols = win.getByRole('button', { name: '符号键栏' });
+  await symbols.click();
+  await expect.poll(() => page.evaluate(() => linuxCalls.some(c => c.action === 'toggleSymbolLayer'))).toBe(true);
+  await setLinuxState(page, 'terminal', 'ready', { symbols: true });
+  await expect(symbols).toHaveAttribute('aria-pressed', 'true');
+  await setLinuxState(page, 'terminal', 'stopped');
+  await expect(win.getByRole('heading')).toHaveText('终端会话已结束');
+  await win.getByRole('button', { name: '新建会话' }).click();
+  await expect.poll(() => page.evaluate(() => linuxCalls.some(c => c.action === 'recreate'))).toBe(true);
+  expect(await slot.boundingBox()).toEqual(baseline);
 });

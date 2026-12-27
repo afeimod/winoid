@@ -1,5 +1,15 @@
 package com.winoid.desktop.apps.terminal
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import com.winoid.desktop.LinuxStartup
+import com.winoid.desktop.linuxMotion
+import com.winoid.desktop.linuxText
+import com.winoid.desktop.terminalAccent
 import android.view.KeyEvent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -39,14 +49,18 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -120,7 +134,7 @@ private fun TerminalContent() {
             // 绿字/白字可读性优先，仅降 ~14% 不透明度）
             .background(
                 if (com.linbox.core.theme.ShellThemeState.customBgPath.isNotBlank())
-                    Color(0xD90C0C0C) else Color(0xFF0C0C0C)
+                    Color(0xD90B1220) else Color(0xFF0B1220)
             )
     ) {
         when (val st = installState) {
@@ -150,98 +164,25 @@ private fun TerminalContent() {
 
 @Composable
 private fun BootstrapInstallingUI(state: TermuxBootstrapInstaller.InstallState.Installing) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        CircularProgressIndicator(
-            color = Color(0xFF00E676),
-            strokeWidth = 3.dp,
-            modifier = Modifier.size(40.dp)
-        )
-        Text(
-            "正在安装 Winoid 终端环境",
-            color = Color(0xFF00E676),
-            fontSize = 16.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            "首次使用需要初始化兼容运行环境并重写应用路径\n（约 30-60 秒，仅需一次）",
-            color = Color(0xFF9E9E9E),
-            fontSize = 12.sp,
-            fontFamily = FontFamily.Monospace
-        )
-        LinearProgressIndicator(
-            progress = { state.progress },
-            color = Color(0xFF00E676),
-            trackColor = Color(0xFF1E1E1E),
-            modifier = Modifier
-                .fillMaxWidth(0.8f)
-                .height(6.dp)
-        )
-        Text(
-            state.message,
-            color = Color(0xFF616161),
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace
-        )
-    }
+    LinuxStartup(linuxText("正在安装 Winoid 终端环境", "Installing Winoid Terminal"),
+        linuxText(state.message, "Setting up the offline Linux components."), progress = state.progress)
 }
 
 @Composable
 private fun BootstrapPendingUI() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            "正在准备 Winoid 终端…",
-            color = Color(0xFF9E9E9E),
-            fontSize = 13.sp,
-            fontFamily = FontFamily.Monospace
-        )
-    }
+    LinuxStartup(linuxText("Winoid 终端", "Winoid Terminal"), linuxText("正在准备 Linux 环境…", "Preparing Linux…"), busy = true)
 }
 
 @Composable
 private fun BootstrapFailedUI(state: TermuxBootstrapInstaller.InstallState.Failed) {
     val context = LocalContext.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text("Winoid 终端安装失败", color = Color(0xFFFF5252), fontSize = 15.sp,
-            fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-        Text(
-            state.message,
-            color = Color(0xFFBDBDBD),
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TermuxTextButton("重试", accent = true) {
-                TermuxBootstrapInstaller.installIfNeeded(
-                    context,
-                    onDone = { LinBoxShellBridge.start(context) },
-                    onError = {}
-                )
-            }
+    LinuxStartup(linuxText("终端安装失败", "Terminal installation failed"), state.message, failed = true) {
+        TermuxTextButton(linuxText("重新安装", "Try again")) {
+            TermuxBootstrapInstaller.installIfNeeded(context,
+                onDone = { LinBoxShellBridge.start(context) }, onError = {})
         }
-        Text(
-            "提示：设备架构 ${android.os.Build.SUPPORTED_ABIS.firstOrNull()}，" +
-                    "离线包内置 aarch64（arm64-v8a）",
-            color = Color(0xFF616161),
-            fontSize = 10.sp,
-            fontFamily = FontFamily.Monospace
-        )
+        Text("设备架构 ${android.os.Build.SUPPORTED_ABIS.firstOrNull()} · 离线包 arm64-v8a",
+            color = Color(0xFFB4C2D6), fontSize = 11.sp)
     }
 }
 
@@ -433,11 +374,11 @@ private fun rememberTerminalBackground(): TerminalBackgroundState {
     }
 
     val color = remember(colorKey) {
-        if (colorKey == "default") Color(0xFF0C0C0C)
+        if (colorKey == "default") Color(0xFF0B1220)
         else try {
             Color(android.graphics.Color.parseColor(colorKey))
         } catch (_: Exception) {
-            Color(0xFF0C0C0C)
+            Color(0xFF0B1220)
         }
     }
     return TerminalBackgroundState(color, bitmap, transparency)
@@ -477,7 +418,6 @@ private fun RealTerminalArea() {
 
     // 终端背景（纯色 / 自定义图片，图片时终端视图透明；透明度全局可调）
     val bg = rememberTerminalBackground()
-    var areaSize by remember { mutableStateOf(IntSize.Zero) }
 
     // v2.25 键盘区透明根改：背景图从“仅终端区”提升为整屏底层 ——
     // 终端视图（图片模式透明）与快捷键栏（半透明玻璃键体）都能透出
@@ -514,7 +454,6 @@ private fun RealTerminalArea() {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .onGloballyPositioned { areaSize = it.size }
         ) {
             AndroidView(
                 factory = { ctx ->
@@ -531,7 +470,8 @@ private fun RealTerminalArea() {
             )
 
             // 会话结束覆盖层
-            if (TermuxTerminalHolder.sessionFinished) {
+            val fade = if (linuxMotion()) 160 else 0
+            androidx.compose.animation.AnimatedVisibility(TermuxTerminalHolder.sessionFinished, enter = fadeIn(tween(fade)), exit = fadeOut(tween(fade))) {
                 SessionEndedOverlay(
                     onNewSession = {
                         TermuxTerminalHolder.newSession(context)
@@ -588,24 +528,11 @@ private object TermuxTerminalFactory {
 
 @Composable
 private fun SessionEndedOverlay(onNewSession: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xCC0C0C0C)),
-        contentAlignment = Alignment.Center
+    LinuxStartup(
+        linuxText("终端会话已结束", "Terminal session ended"),
+        linuxText("新建会话后即可继续输入命令。", "Start a new session to enter commands again.")
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                "[ 会话已结束 ]",
-                color = Color(0xFF9E9E9E),
-                fontSize = 14.sp,
-                fontFamily = FontFamily.Monospace
-            )
-            TermuxTextButton("＋ 新建会话", accent = true, onClick = onNewSession)
-        }
+        TermuxTextButton(linuxText("＋ 新建会话", "＋ New session"), onClick = onNewSession)
     }
 }
 
@@ -714,7 +641,8 @@ private fun TermuxExtraKeysBar(
         }
 
         // 第三排（可选）：符号键层（工具栏 SYM 切换）
-        if (symbolLayer) {
+        val duration = if (linuxMotion()) 150 else 0
+        AnimatedVisibility(symbolLayer, enter = fadeIn(tween(duration)), exit = fadeOut(tween(duration))) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -735,6 +663,22 @@ private fun TermuxExtraKeysBar(
     }
 }
 
+@Composable
+private fun Modifier.keyCap(pressed: Boolean, active: Boolean = false, locked: Boolean = false): Modifier {
+    val motion = linuxMotion()
+    val duration = if (!motion) 0 else if (pressed) 65 else 145
+    val scale by animateFloatAsState(if (motion && pressed) .94f else 1f, tween(duration), label = "key press")
+    val fill by animateColorAsState(when {
+        pressed -> Color(0xE0306473)
+        locked -> Color(0xF326665C)
+        active -> Color(0xDE194845)
+        else -> Color(0xB5233044)
+    }, tween(duration), label = "key tint")
+    val shape = RoundedCornerShape(8.dp)
+    return graphicsLayer { scaleX = scale; scaleY = scale }.clip(shape).background(fill)
+        .border(1.dp, if (active || locked) terminalAccent else Color(0x21FFFFFF), shape)
+}
+
 /**
  * 方向键（可长按连发）：
  * - 短按 = 单击一次（按下立即响应，无点击延迟）；
@@ -753,11 +697,23 @@ private fun RowScope.RepeatableKey(
     // AwaitPointerEventScope 不是 CoroutineScope，其内部只允许挂起等待指针
     // 事件（delay/launch 会破坏指针采样线程），因此用组合级协程域承载。
     val scope = rememberCoroutineScope()
+    var pressed by remember { mutableStateOf(false) }
+    val keyName = when (key) {
+        "UP" -> linuxText("向上", "Up arrow")
+        "DOWN" -> linuxText("向下", "Down arrow")
+        "LEFT" -> linuxText("向左", "Left arrow")
+        else -> linuxText("向右", "Right arrow")
+    }
     Box(
         modifier = Modifier
             .weight(1f)
             .height(40.dp)
-            .background(Color(0x2EFFFFFF), RoundedCornerShape(5.dp))
+            .keyCap(pressed)
+            .semantics(mergeDescendants = true) {
+                contentDescription = keyName
+                role = Role.Button
+                onClick { sendKeyToTerminal(view, key, modifiers); true }
+            }
             // v2.25 方向键二次根修：pointerInput 的手势协程只在 key 变化时
             // 重启。旧版 key 只有键名 —— 首次组合时 view 还是 null
             // （AndroidView 工厂尚未执行），闭包永久捕获 null，此后
@@ -769,6 +725,7 @@ private fun RowScope.RepeatableKey(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
+                    pressed = true
                     haptic.performHapticFeedback(
                         androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
                     )
@@ -792,6 +749,7 @@ private fun RowScope.RepeatableKey(
                             event.changes.forEach { it.consume() }
                         }
                     } finally {
+                        pressed = false
                         repeatJob.cancel()
                     }
                 }
@@ -800,7 +758,7 @@ private fun RowScope.RepeatableKey(
     ) {
         Text(
             label,
-            color = Color(0xFFE0E0E0),
+            color = Color(0xFFDFEAF9),
             fontSize = 14.sp,
             fontFamily = FontFamily.Monospace
         )
@@ -818,15 +776,15 @@ private fun RowScope.ExtraKey(
     onTap: (String) -> Unit
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier = Modifier
             .then(if (fixedWidth) Modifier.width(44.dp) else Modifier.weight(1f))
-            .height(38.dp)
-            .background(
-                if (modifierLabel) Color(0x661B5E20) else Color(0x2EFFFFFF),
-                RoundedCornerShape(5.dp)
-            )
+            .height(40.dp)
+            .keyCap(pressed, modifierLabel)
             .combinedClickable(
+                interactionSource = interaction, indication = null, role = Role.Button,
                 onClick = {
                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                     onTap(label)
@@ -836,7 +794,7 @@ private fun RowScope.ExtraKey(
     ) {
         Text(
             label,
-            color = if (modifierLabel) Color(0xFF00E676) else Color(0xFFE0E0E0),
+            color = if (modifierLabel) terminalAccent else Color(0xFFDFEAF9),
             fontSize = 12.sp,
             fontFamily = FontFamily.Monospace
         )
@@ -848,21 +806,23 @@ private fun RowScope.ExtraKey(
 @Composable
 private fun RowScope.ModifierKey(label: String, modifier: com.winoid.desktop.apps.terminal.termux.StickyModifier) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val bg = when {
-        modifier.locked -> Color(0x9900600F)
-        modifier.active -> Color(0x661B5E20)
-        else -> Color(0x2EFFFFFF)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val fg = if (modifier.isEngaged) terminalAccent else Color(0xFFDFEAF9)
+    val state = when {
+        modifier.locked -> linuxText("已锁定", "Locked")
+        modifier.active -> linuxText("下一次按键生效", "Active for the next key")
+        else -> linuxText("未激活", "Inactive")
     }
-    val fg = when {
-        modifier.locked || modifier.active -> Color(0xFF69F0AE)
-        else -> Color(0xFFE0E0E0)
-    }
+    val lockAction = linuxText("切换锁定状态", "Toggle lock")
     Box(
         modifier = Modifier
             .weight(1f)
-            .height(38.dp)
-            .background(bg, RoundedCornerShape(5.dp))
+            .height(40.dp)
+            .keyCap(pressed, modifier.active, modifier.locked)
+            .semantics { stateDescription = state }
             .combinedClickable(
+                interactionSource = interaction, indication = null, role = Role.Button, onLongClickLabel = lockAction,
                 onClick = {
                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                     modifier.toggle()
@@ -889,27 +849,16 @@ private fun RowScope.ModifierKey(label: String, modifier: com.winoid.desktop.app
 // ====================================================================
 
 @Composable
-private fun TermuxTextButton(
-    label: String,
-    accent: Boolean = false,
-    onClick: () -> Unit
-) {
+private fun TermuxTextButton(label: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
-        modifier = Modifier
-            .background(
-                if (accent) Color(0xFF1B5E20) else Color(0xFF242424),
-                RoundedCornerShape(6.dp)
-            )
-            .clickable(onClick = onClick)
+        modifier = Modifier.heightIn(min = 44.dp).keyCap(pressed, active = true)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            label,
-            color = if (accent) Color(0xFF00E676) else Color(0xFFE0E0E0),
-            fontSize = 13.sp,
-            fontFamily = FontFamily.Monospace
-        )
+        Text(label, color = terminalAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

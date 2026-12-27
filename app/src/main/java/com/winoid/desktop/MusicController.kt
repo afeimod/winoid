@@ -518,7 +518,7 @@ internal class MusicController(
         inputSlot = RectF(slot); inputHoles = allInputHoles.map(::RectF); inputTrackpad = trackpad
         seq = n.toLong(); lastLayout = SystemClock.uptimeMillis(); validLayout = true
         host.applyLayout(slot, clip, holes, visible, trackpad,
-            (cx * factor + offsetX).toFloat(), (cy * factor + offsetY).toFloat(), kind = cursor.optString("kind", "default"),
+            (cx * factor + offsetX).toFloat(), (cy * factor + offsetY).toFloat(), theme = cursor.optString("theme", "xp"), kind = cursor.optString("kind", "default"),
             showCursor = cursor.optBoolean("visible", true), hotspotX = (cursor.optDouble("hotspotX", 3.0).takeIf { it.isFinite() } ?: 3.0).toFloat() * factor,
             hotspotY = (cursor.optDouble("hotspotY", 5.0).takeIf { it.isFinite() } ?: 5.0).toFloat() * factor,
             scale = cursor.optDouble("scale", 1.0).takeIf { it.isFinite() }?.toFloat() ?: 1f,

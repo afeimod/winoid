@@ -36,7 +36,56 @@
   }
   function mouse(tab) { return properties('mouse', t('鼠标 属性', 'Mouse Properties'), 'mouse', [
     ['buttons', t('鼠标键', 'Buttons'), (p) => { const g = fieldset(p, t('鼠标键配置', 'Button configuration')); g.append(icon('mouse')); note(g, '默认触摸：单指选择，双击打开，双指轻点右键。实体鼠标使用左右键。', 'Direct touch: tap to select, double-tap to open, two-finger tap for context menus. Physical mice use their left and right buttons.'); const test = B(t('双击此文件夹测试', 'Double-click this folder to test'), () => {}, 'xpf-double-test'); let opened = false; test.ondblclick = () => { opened = !opened; test.textContent = opened ? t('文件夹已打开', 'Folder opened') : t('文件夹已关闭', 'Folder closed'); }; p.append(test); systemButton(p, t('Android 鼠标与触控设置', 'Android mouse and touch settings'), 'inputMethod'); }],
-    ['pointers', t('指针', 'Pointers'), p => { p.append(E('h3', '', t('方案：Windows 默认（白色）', 'Scheme: Windows Default (white)'))); const sample = E('div', 'xpf-cursor-sample'); const img = E('img'); img.src = 'assets/cursors/xp-white-arrow.png'; img.alt = t('XP 白色箭头', 'XP white arrow'); sample.append(img, E('span', '', t('正常选择', 'Normal Select'))); p.append(sample); note(p, '桌面使用 XP 白色箭头；文本、窗口边框等位置使用相应功能指针。Android 系统界面的指针由系统管理。', 'The desktop uses the XP white arrow, with contextual text and resize pointers. Android manages pointers on its own screens.'); }],
+    ['pointers', t('指针', 'Pointers'), (p, d) => {
+      const group = fieldset(p, t('指针方案', 'Pointer scheme'));
+      const grid = E('div', 'xpf-schemes'), samples = E('div', 'xpf-shapes');
+      const test = E('button', 'xpf-ring-test', t('试试点击效果', 'Test click feedback'));
+      test.type = 'button';
+      const kinds = [
+        ['default', t('普通选择', 'Normal Select')], ['pointer', t('链接选择', 'Link Select')], ['text', t('文本选择', 'Text Select')],
+        ['move', t('移动', 'Move')], ['ew-resize', t('水平调整', 'Horizontal Resize')], ['ns-resize', t('垂直调整', 'Vertical Resize')],
+        ['nwse-resize', t('左上至右下调整', 'Diagonal Resize NW–SE')], ['nesw-resize', t('右上至左下调整', 'Diagonal Resize NE–SW')],
+        ['progress', t('忙碌', 'Working in Background')]
+      ];
+      const image = (kind, theme) => {
+        const img = E('img'); img.alt = ''; img.src = 'assets/cursors/' + XP.cursorShape(kind, theme)[0]; return img;
+      };
+      function preview(theme) {
+        for (const b of grid.children) b.setAttribute('aria-pressed', String(b.dataset.scheme === theme));
+        samples.replaceChildren(...kinds.map(([kind, label]) => {
+          const img = image(kind, theme); img.alt = img.title = label;
+          const sample = E('span', 'xpf-shape'); sample.dataset.shape = kind;
+          if (kind === 'progress' && theme === 'xp') sample.classList.add('classic-progress');
+          sample.append(img); return sample;
+        }));
+        const [file, x, y] = XP.cursorShape('default', theme);
+        test.style.setProperty('--test-cursor', 'url("assets/cursors/' + file + '") ' + x + ' ' + y + ', auto');
+        test.style.setProperty('--test-accent', XP.cursorThemes[theme][1]);
+        test.querySelector('.xpf-test-wave')?.remove();
+      }
+      for (const [theme, [name, accent]] of Object.entries(XP.cursorThemes)) {
+        const b = E('button', 'xpf-scheme'); b.type = 'button'; b.dataset.scheme = theme;
+        b.style.setProperty('--scheme', accent); b.append(image('default', theme), E('span', '', name));
+        b.onclick = () => { d.cursorTheme = theme; preview(theme); };
+        grid.append(b);
+      }
+      group.append(grid, samples, test); preview(d.cursorTheme || document.getElementById('screen').dataset.cursorTheme || 'xp');
+      const ring = check(p, t('点击时显示光圈', 'Show a ring on click'), d, 'cursorPulse', true);
+      function tryRing(event, secondary = false) {
+        test.querySelector('.xpf-test-wave')?.remove();
+        if (!ring.checked || XP.motionReduced()) return;
+        const r = test.getBoundingClientRect(), wave = E('span', 'xpf-test-wave' + (secondary ? ' secondary' : ''));
+        wave.setAttribute('aria-hidden', 'true');
+        wave.style.left = (event.detail || secondary ? (event.clientX - r.left) / r.width * 100 : 50) + '%';
+        wave.style.top = (event.detail || secondary ? (event.clientY - r.top) / r.height * 100 : 50) + '%';
+        wave.onanimationend = () => wave.remove();
+        test.append(wave);
+        setTimeout(() => wave.remove(), 450);
+      }
+      test.onclick = e => tryRing(e);
+      test.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); tryRing(e, true); };
+      note(p, '选择方案预览指针，点击“应用”保存。Android 系统界面的指针由系统管理。', 'Select a scheme to preview it, then choose Apply. Android manages its own system pointer.');
+    }],
     ['options', t('指针选项', 'Pointer Options'), (p, d) => { const g = fieldset(p, t('移动', 'Motion')); select(g, t('输入方式：', 'Input mode:'), d, 'inputMode', [['direct', t('直接触摸', 'Direct touch')], ['trackpad', t('触控板', 'Trackpad')]], 'direct'); range(g, t('选择指针移动速度：', 'Pointer speed:'), d, 'pointerSpeed', .4, 3, .1, 1.25); note(p, '速度作用于桌面触控板；双指轻点是默认触摸的右键方式。', 'Speed applies to the desktop trackpad. Direct touch uses two-finger tap for a context menu.'); }],
     ['hardware', t('硬件', 'Hardware'), p => { note(p, 'Android 管理实体鼠标驱动、USB 和蓝牙设备。本桌面不安装 Windows 驱动。', 'Android manages physical mouse drivers, USB and Bluetooth devices. This desktop does not install Windows drivers.'); systemButton(p, t('打开 Android 蓝牙设置', 'Open Android Bluetooth settings'), 'bluetooth', 'bluetooth'); }]
   ], tab); }
@@ -129,7 +178,7 @@
   const aliases = { printing: 'printers', controlpanel: 'control', 'control-panel': 'control', 'mouse-properties': 'mouse', main: 'mouse', 'folder-options': 'folders', 'taskbar-properties': 'taskbar', sysdm: 'system', 'user-accounts': 'users', timedate: 'datetime', 'date-time': 'datetime', 'sound-properties': 'sounds', mmsys: 'sounds', access: 'accessibility', powercfg: 'power', appwiz: 'programs', inetcpl: 'internet-options', intl: 'regional', charmap: 'charmap', cleanmgr: 'storage', msinfo32: 'system', ntbackup: 'backup' };
   XP.launch = function (name, args) { const key = String(name || '').toLowerCase().replace(/\.cpl$/, ''); const mapped = aliases[key] || key; if (catalog.some(c => c.id === mapped) || ['control', 'accessories', 'charmap', 'storage', 'backup', 'osk'].includes(mapped)) { XP.closeStartMenu?.(); return open(mapped, args); } return baseLaunch(name, args); };
   const extraPrograms = [['accessories', '附件与系统工具', 'Accessories and System Tools', 'folder'], ['charmap', '字符映射表', 'Character Map', 'txt'], ['osk', '屏幕键盘', 'On-Screen Keyboard', 'keyboard'], ['storage', '磁盘清理（本地）', 'Disk Cleanup (local)', 'computer'], ['backup', '备份与设置转移', 'Backup and settings transfer', 'documents'], ['system', '系统信息', 'System Information', 'computer'], ['accessibility', '辅助功能', 'Accessibility', 'keyboard']].map(([app, zh, en, icon]) => ({ app, label: t(zh, en), icon, group: 'accessories' }));
-  const settingKeys = ['theme', 'win12Mode', 'win12Widgets', 'wallpaper', 'desktopColor', 'iconSize', 'inputMode', 'pointerSpeed', 'userName', 'userIcon', 'computerName', 'taskbarQuickLaunch', 'taskbarShowClock', 'startShowMusic', 'startShowPictures', 'folderActivation', 'folderShowTasks', 'folderHideExtensions', 'folderCompact', 'desktopSpellcheck', 'volume', 'muted', 'clockFormat', 'highContrast', 'uiScale', 'desktopTextScale', 'desktopOrientation', 'reduceMotion', 'screensaverMinutes', 'browserHome'];
+  const settingKeys = ['theme', 'win12Mode', 'win12Widgets', 'wallpaper', 'desktopColor', 'iconSize', 'inputMode', 'pointerSpeed', 'cursorTheme', 'cursorPulse', 'userName', 'userIcon', 'computerName', 'taskbarQuickLaunch', 'taskbarShowClock', 'startShowMusic', 'startShowPictures', 'folderActivation', 'folderShowTasks', 'folderHideExtensions', 'folderCompact', 'desktopSpellcheck', 'volume', 'muted', 'clockFormat', 'highContrast', 'uiScale', 'desktopTextScale', 'desktopOrientation', 'reduceMotion', 'screensaverMinutes', 'browserHome'];
   let saver = null, lastInteraction = Date.now();
   function showSaver() { if (saver) return; saver = E('div', 'xpf-screensaver'); saver.tabIndex = 0; saver.setAttribute('aria-label', t('屏幕保护，轻触或按键退出', 'Screen saver; tap or press a key to exit')); saver.append(E('div', '', 'winoid'), E('small', '', t('轻触或按键返回桌面', 'Tap or press a key to return'))); document.querySelector('#screen').append(saver); saver.focus(); }
   function dismissSaver() { if (saver) { saver.remove(); saver = null; } lastInteraction = Date.now(); }
@@ -137,7 +186,7 @@
   setInterval(() => { const minutes = Number(get('screensaverMinutes', '0')); if (minutes > 0 && document.visibilityState === 'visible' && Date.now() - lastInteraction > minutes * 60000 && ![...document.querySelectorAll('audio,video')].some(media => !media.paused && !media.ended)) { showSaver(); } }, 15000);
   function decorate() {
     const root = document.querySelector('#screen') || document.body;
-    root.classList.toggle('xpf-high-contrast', !!get('highContrast', false)); root.classList.toggle('xpf-reduce-motion', !!get('reduceMotion', false)); root.classList.toggle('xpf-hide-folder-tasks', !get('folderShowTasks', true)); root.classList.toggle('xpf-compact-files', !!get('folderCompact', false));
+    root.classList.toggle('xpf-high-contrast', !!get('highContrast', false)); root.classList.toggle('xpf-reduce-motion', XP.motionReduced()); root.classList.toggle('xpf-hide-folder-tasks', !get('folderShowTasks', true)); root.classList.toggle('xpf-compact-files', !!get('folderCompact', false));
     // All applets inherit the single root text scale applied by the desktop.
     const quick = document.querySelector('#quick-launch'), clock = document.querySelector('#clock-button'); if (quick) quick.hidden = !get('taskbarQuickLaunch', true); if (clock) clock.hidden = !get('taskbarShowClock', true);
     const header = document.querySelector('.start-header span'), avatar = document.querySelector('.start-avatar'); if (header) { const value = get('userName', t('用户', 'User')); if (header.textContent !== value) header.textContent = value; } if (avatar) { const value = XP.icon(get('userIcon', 'user')); if (avatar.getAttribute('src') !== value) avatar.setAttribute('src', value); }

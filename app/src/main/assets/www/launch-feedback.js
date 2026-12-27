@@ -28,7 +28,7 @@
     XP.syncDesktopInput?.();
   }
   function flash(icon) {
-    if (!icon?.isConnected) return;
+    if (!icon?.isConnected || XP.motionReduced()) return;
     const image = icon.querySelector('img'), rect = image?.getBoundingClientRect();
     if (!rect) return;
     const node = document.createElement('span');
@@ -93,7 +93,7 @@
   if (openFile) XP.openFile = function(node, ...args) { return invoke('file', () => openFile.call(this, node, ...args)); };
   XP.cursorState = function() {
     const state = cursorState.call(this);
-    return pending.size ? { ...state, kind: 'progress', hotspotX: 0, hotspotY: 0, width: 32, height: 32 } : state;
+    return pending.size ? { ...state, kind: 'progress', hotspotX: state.theme === 'xp' ? 0 : 2, hotspotY: state.theme === 'xp' ? 0 : 2, width: 32, height: 32 } : state;
   };
   // Browser attach happens through a deferred bridge request; observe its real
   // ready promise rather than mistaking the synchronous window for completion.

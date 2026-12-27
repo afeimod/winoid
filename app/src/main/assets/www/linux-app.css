@@ -1,12 +1,88 @@
-/* The slot is measured in viewport CSS pixels by linux-app.js. */
-.linux-app{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;overflow:hidden;background:#ece9d8}
-.linux-viewport{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;outline:none;background:#101215;touch-action:none}
-.linux-viewport:focus-visible{box-shadow:inset 0 0 0 2px #6c9bf5}
-.linux-hint{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;box-sizing:border-box;width:100%;height:100%;padding:24px;color:#eee;text-align:center;font-size:13px;line-height:1.6;overflow:auto;overflow-wrap:anywhere}
-.linux-hint[hidden],.linux-retry[hidden]{display:none}
-.linux-retry{flex:none;align-self:center;margin:5px 8px}
-.linux-hint-icon{width:48px;height:48px;object-fit:contain;image-rendering:auto}
-.linux-hint strong{font-size:17px}.linux-hint p{max-width:520px;margin:0;user-select:text}
-.linux-status{flex:none;min-height:22px;box-sizing:border-box;border-top:1px solid #aaa;padding:3px 7px;color:#333;font-size:11px;line-height:16px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.linux-app[data-state=error] .linux-status{color:#9b1c12}
-.desktop-fullscreen .linux-status{display:none}
+/* Keep the measured native viewport stationary, including during state changes. */
+.linux-app {
+  --accent:#67e4c2; --glow:#184048; --signal:var(--accent);
+  display:flex;flex-direction:column;width:100%;height:100%;min-height:0;overflow:hidden;
+  background:#0c1320;color:#eef5ff;font-family:'Segoe UI','Microsoft YaHei',sans-serif;
+}
+.linux-app[data-linux-kind=x11] { --accent:#91bcff; --glow:#233c74 }
+.linux-app[data-state=error],.linux-app[data-state=stopped] { --signal:#ffad96 }
+.linux-app [hidden] { display:none }
+.linux-viewport { position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;outline:none;touch-action:none }
+.linux-viewport:focus-visible { box-shadow:inset 0 0 0 2px var(--accent) }
+.linux-hint {
+  display:flex;height:100%;padding:16px;overflow:auto;text-align:center;
+  background:radial-gradient(ellipse at 50% 15%,var(--glow),transparent 72%),#0b1220;
+}
+.linux-card { margin:auto;width:min(100%,420px);padding:20px;border:1px solid #ffffff20;border-radius:18px;background:#0c1524d9;box-shadow:0 12px 32px #050b1638;animation:linux-in .3s ease-out }
+.linux-mark {
+  position:relative;display:grid;place-items:center;width:66px;height:66px;margin:0 auto 16px;
+  background:#ffffff0a;border:1px solid #ffffff26;border-radius:18px;box-shadow:0 12px 28px #040d2038;
+}
+.linux-mark::after { content:'';position:absolute;bottom:3px;right:3px;width:10px;height:10px;border-radius:50%;background:var(--signal);border:2px solid #152032 }
+.linux-hint-icon { width:42px;height:42px;object-fit:contain;image-rendering:auto }
+.linux-card-badge { display:inline-block;margin-bottom:12px;padding:4px 9px;border:1px solid #ffffff26;border-radius:20px;color:var(--accent);font:600 .88rem ui-monospace,monospace;letter-spacing:.04em }
+.linux-card h2 { margin:0;font-size:1.6rem;font-weight:650;color:#f5f9ff }
+.linux-app[data-state=error] .linux-card h2 { color:var(--signal) }
+.linux-card p { margin:9px 0 0;line-height:1.7;font-size:1.08rem;color:#bed0e4;overflow-wrap:anywhere;white-space:pre-line;user-select:text }
+.linux-steps { list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:14px 0 0;padding:0 }
+.linux-steps li { min-width:0;display:grid;place-items:center;gap:3px;padding:6px 3px;border:1px solid transparent;border-radius:7px;background:#ffffff08;color:#bac9dd;overflow-wrap:anywhere }
+.linux-step-index { font:600 .9rem ui-monospace,monospace }
+.linux-steps li[aria-current=step] { background:#91bcff24;color:var(--accent);border-color:#91bcff45 }
+.linux-steps li.complete { color:var(--accent) }
+.linux-progress { display:flex;align-items:center;gap:9px;width:min(80%,280px);margin:16px auto 0 }
+.linux-percent { color:var(--accent);font:600 .95rem ui-monospace,monospace;min-width:4ch;text-align:right }
+.linux-meter { flex:1;height:4px;background:#ffffff1a;border-radius:5px;overflow:hidden }
+.linux-meter span { display:block;background:var(--accent);width:40%;height:100%;border-radius:inherit;animation:linux-scan 1.4s ease-in-out infinite alternate }
+.linux-meter.measured span { animation:none;transition:width .22s ease-out }
+.linux-window:not(.desktop-fullscreen) > .xp-titlebar { container-type:inline-size }
+#screen:not([data-theme=win12]) .linux-window .win-menu { font-size:14px!important }
+.linux-title-actions {
+  --signal:#67e4c2;--warning:#ffad96;
+  display:flex;align-items:center;gap:4px;min-width:0;max-width:70%;
+}
+[data-window-id=linux-x11] .linux-title-actions { --signal:#91bcff }
+[data-theme=win12]:not([data-mode=dark]) .linux-title-actions { --signal:#007a61;--warning:#a63422 }
+.linux-title-actions:is([data-state=error],[data-state=stopped]) .linux-dot { background:var(--warning) }
+.linux-indicator { display:flex;align-items:center;gap:6px;min-width:0;max-width:clamp(7px,calc(100cqi - 460px),180px);overflow:hidden }
+.linux-dot { flex:none;width:7px;height:7px;border-radius:50%;background:var(--signal) }
+.linux-title-actions[data-busy=true] .linux-dot { animation:linux-pulse 1s ease-in-out infinite alternate }
+.linux-title-actions[data-state=ready] .linux-dot { animation:linux-ready .36s ease-out }
+.linux-status { min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.94rem;font-weight:400 }
+.linux-tools { display:flex;flex:none;gap:2px;align-items:center }
+#screen .linux-title-actions button { display:grid;place-items:center;height:24px;padding:0 4px;box-shadow:none;text-shadow:none;font-family:inherit;background:transparent;color:inherit;border:1px solid transparent;border-radius:5px }
+.linux-tool { flex:none;width:26px }
+.linux-tool svg { display:block;width:16px;height:16px;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.7;fill:none;pointer-events:none }
+#screen .linux-title-actions :is(.linux-retry,button[aria-pressed=true],button:enabled:hover) { background:#7b8ab644;border-color:#96abda50 }
+#screen .linux-title-actions .linux-retry { flex:none;display:block;font-size:.95rem;font-weight:600;white-space:nowrap }
+#screen .linux-title-actions button:enabled:active { background:#7b8ab666 }
+.linux-title-actions button:focus-visible { outline:2px solid currentColor;outline-offset:-2px }
+#screen .linux-title-actions button:disabled { opacity:.4 }
+#screen .linux-title-actions button[data-pending=true] { position:relative;opacity:1 }
+.linux-title-actions button[data-pending=true]::after { content:'';position:absolute;inset:auto 5px 1px;height:2px;border-radius:2px;background:currentColor;animation:linux-pulse .8s ease-in-out infinite alternate }
+#screen .linux-title-actions [hidden] { display:none }
+@container (max-width:500px) {
+  .linux-title-actions .linux-indicator { max-width:7px;gap:0 }
+  #screen .linux-title-actions .linux-retry:not([hidden]) + .linux-tools .linux-tool:not([data-action=fullscreen]) { display:none }
+}
+@container (max-width:395px) {
+  #screen .linux-title-actions :is([data-action=terminal],[data-action=x11],[data-action=toggleSymbolLayer],[data-action=rotate]) { display:none }
+}
+@container (max-width:320px) {
+  #screen .linux-title-actions :is([data-action=settings],[data-action=requestSettings]),
+  #screen .linux-title-actions .linux-retry:not([hidden]) + .linux-tools { display:none }
+}
+/* Keep the exit button accessible without reserving any fullscreen content height. */
+#screen .linux-window.desktop-fullscreen > .xp-titlebar { display:flex;position:absolute;top:6px;right:6px;z-index:1;width:30px;padding:0;background:#131e30;color:#eef5ff;justify-content:center }
+#screen .linux-window.desktop-fullscreen > .xp-titlebar > :not(.linux-title-actions),
+#screen .linux-window.desktop-fullscreen .linux-title-actions > :not(.linux-tools),
+#screen .linux-window.desktop-fullscreen .linux-tool:not([data-action=fullscreen]) { display:none }
+#screen .linux-window.desktop-fullscreen .linux-title-actions { max-width:none }
+#screen .linux-window.desktop-fullscreen [data-action=fullscreen] { width:30px;height:30px }
+@keyframes linux-ready { from { opacity:.55;box-shadow:0 0 0 4px #67e4c244 } }
+@keyframes linux-in { from { opacity:0;transform:translateY(8px) } }
+@keyframes linux-scan { to { transform:translateX(150%) } }
+@keyframes linux-pulse { from { opacity:.4 } to { box-shadow:0 0 0 4px #ffffff12 } }
+#screen.xpf-reduce-motion .linux-title-actions * { animation:none }
+@media (prefers-reduced-motion:reduce) {
+  :is(.linux-app,.linux-title-actions) * { animation:none!important;transition:none!important }
+}

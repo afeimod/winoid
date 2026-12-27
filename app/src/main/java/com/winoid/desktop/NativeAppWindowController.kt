@@ -444,8 +444,12 @@ internal class NativeAppWindowController(
         val cursorPoint = s.coordinateMap.point(cursor.optDouble("x", 0.0).toFloat(), cursor.optDouble("y", 0.0).toFloat())
         val cancelsContact = s.host.applyLayout(slot, clip, holes("occluders"), s.shown, m.optBoolean("trackpad"),
             cursorPoint.first, cursorPoint.second,
-            kind = cursor.optString("kind", "default"), showCursor = cursor.optBoolean("visible", false),
-            scale = kotlin.math.sqrt(s.coordinateMap.scaleX * s.coordinateMap.scaleY),
+            theme = cursor.optString("theme", "xp"), kind = cursor.optString("kind", "default"), showCursor = cursor.optBoolean("visible", false),
+            hotspotX = cursor.optDouble("hotspotX", 0.0).toFloat() * s.coordinateMap.scaleX,
+            hotspotY = cursor.optDouble("hotspotY", 0.0).toFloat() * s.coordinateMap.scaleY,
+            scale = cursor.optDouble("scale", 1.0).toFloat(),
+            width = cursor.optDouble("width", 24.0).toFloat() * s.coordinateMap.scaleX,
+            height = cursor.optDouble("height", 24.0).toFloat() * s.coordinateMap.scaleY,
             inputHoles = holes("inputHoles"))
         if (cancelsContact) { s.touch.clear(); cancelMotion(s) }
         if (s.error.isNotEmpty()) s.host.setPaused(true)

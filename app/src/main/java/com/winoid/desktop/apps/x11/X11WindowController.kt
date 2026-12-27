@@ -191,8 +191,13 @@ object X11WindowController {
                 // （剪贴板同步/扫描码/输入设备刷新，内部均已判空安全）。
                 view.triggerCallback()
                 LoriePreferences.prefs?.let { view.reloadPreferences(it) }
-                _state.value = State.Connected
-                Log.i(TAG, "X 连接已建立（fd=$fd）")
+                if (LorieView.connected()) {
+                    _state.value = State.Connected
+                    Log.i(TAG, "X 连接已建立（fd=$fd）")
+                } else {
+                    _state.value = State.Waiting
+                    mainHandler.postDelayed(::attempt, 500)
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "取用 X 连接失败，稍后重试", e)
                 mainHandler.postDelayed(::attempt, 1000)

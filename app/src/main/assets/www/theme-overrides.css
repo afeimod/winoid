@@ -22,11 +22,11 @@
 .resize-e,.resize-w{cursor:url('assets/cursors/xp-size-ew.png') 16 16,ew-resize}
 .resize-nw,.resize-se{cursor:url('assets/cursors/xp-size-nwse.png') 16 16,nwse-resize}
 .resize-ne,.resize-sw{cursor:url('assets/cursors/xp-size-nesw.png') 16 16,nesw-resize}
-#screen[data-cursor=move],#screen[data-cursor=move] *{cursor:url('assets/cursors/xp-move.png') 15 16,move!important}
-#screen[data-cursor=ns-resize],#screen[data-cursor=ns-resize] *{cursor:url('assets/cursors/xp-size-ns.png') 15 16,ns-resize!important}
-#screen[data-cursor=ew-resize],#screen[data-cursor=ew-resize] *{cursor:url('assets/cursors/xp-size-ew.png') 16 16,ew-resize!important}
-#screen[data-cursor=nwse-resize],#screen[data-cursor=nwse-resize] *{cursor:url('assets/cursors/xp-size-nwse.png') 16 16,nwse-resize!important}
-#screen[data-cursor=nesw-resize],#screen[data-cursor=nesw-resize] *{cursor:url('assets/cursors/xp-size-nesw.png') 16 16,nesw-resize!important}
+#screen[data-cursor=move],#screen[data-cursor=move] *{cursor:var(--cursor-move)!important}
+#screen[data-cursor=ns-resize],#screen[data-cursor=ns-resize] *{cursor:var(--cursor-ns-resize)!important}
+#screen[data-cursor=ew-resize],#screen[data-cursor=ew-resize] *{cursor:var(--cursor-ew-resize)!important}
+#screen[data-cursor=nwse-resize],#screen[data-cursor=nwse-resize] *{cursor:var(--cursor-nwse-resize)!important}
+#screen[data-cursor=nesw-resize],#screen[data-cursor=nesw-resize] *{cursor:var(--cursor-nesw-resize)!important}
 #virtual-cursor{width:32px;height:32px;object-fit:contain}
 #virtual-cursor[data-kind=default]{width:24px;height:24px}
 #screen.trackpad[data-cursor] *{cursor:none!important}
@@ -37,3 +37,15 @@
 /* Restore inherited UI typography after vendor XP controls set an 11px font.
    App-specific document, calculator and glyph rules retain their own sizes. */
 .xp-button{font-family:inherit;font-size:inherit}
+
+/* Leave application-specific cursors and the classic XP defaults intact. */
+#screen[data-cursor-theme]:not([data-cursor-theme=xp]):not(.trackpad){cursor:var(--cursor-default)}
+#screen:not([data-cursor-theme=xp]):not(.trackpad) :is(button:enabled,a[href],[role=button],select){cursor:var(--cursor-pointer)}
+#screen:not([data-cursor-theme=xp]):not(.trackpad) :is(input,textarea,[contenteditable]){cursor:var(--cursor-text)}
+#screen:not(.trackpad) :is(.resize-n,.resize-s){cursor:var(--cursor-ns-resize)}
+#screen:not(.trackpad) :is(.resize-e,.resize-w){cursor:var(--cursor-ew-resize)}
+#screen:not(.trackpad) :is(.resize-nw,.resize-se,.window-size-capture){cursor:var(--cursor-nwse-resize)}
+#screen:not(.trackpad) :is(.resize-ne,.resize-sw){cursor:var(--cursor-nesw-resize)}
+.cursor-wave{position:absolute;z-index:30999;pointer-events:none;width:30px;height:30px;margin:-15px;border:2px solid var(--cursor-accent);box-shadow:0 0 0 1px #ffffffa6;border-radius:50%;animation:cursor-wave .34s ease-out forwards}
+.cursor-wave.secondary{border-style:dashed}
+@keyframes cursor-wave{from{transform:scale(.2);opacity:1}to{transform:scale(1.12);opacity:0}}

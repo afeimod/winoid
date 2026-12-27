@@ -139,6 +139,7 @@
     if (options.modal) el.setAttribute('aria-modal','true');
     const bar = element('header','xp-titlebar'); bar.append(image(options.icon || 'file'));
     const title = element('span','xp-title',options.title || ''); bar.append(title);
+    if (options.titlebarContent instanceof Node) bar.append(options.titlebarContent);
     const controls = element('div','window-controls');
     if (typeof options.windowMenuItems === 'function') {
       const menu = element('button','win-menu','☰'); menu.type = 'button';
@@ -394,6 +395,7 @@
   $('#input-mode').onclick=()=>showContextMenu((bounds().width-225)*desktopScale,(bounds().height-140)*desktopScale,[{label:t('直接触控','Direct touch'),checked:getSetting('inputMode','direct')==='direct',action:()=>{saveSetting('inputMode','direct');applySettings();}},{label:t('触控板模式','Trackpad mode'),checked:getSetting('inputMode','direct')==='trackpad',action:()=>{saveSetting('inputMode','trackpad');applySettings();notify(t('触控板模式','Trackpad Mode'),t('滑动移动指针，轻点单击，双点打开，双指轻点右键，双指上下滚动；单次按住后拖动。','Slide to move, tap to click, double-tap to open, two-finger tap to right-click, two fingers to scroll; hold once, then drag.'));}},{separator:true},{label:t('鼠标属性','Mouse Properties'),icon:'mouse',action:()=>XP.launch('mouse')}]);
   function setLanguage(value){if(value===lang)return;const change=()=>{saveSetting('language',value);location.reload();};if(windows.size)dialog({title:t('更改显示语言','Change Display Language'),message:t('更改语言将重新载入桌面。请先保存正在编辑的文件。','Changing the language reloads the desktop. Save your work first.'),buttons:[{label:t('立即切换','Switch now'),onClick:change},{label:t('取消','Cancel')}]});else change();}
   function applySettings(){
+    applyCursorTheme();
     if (XP.win12?.sync()) {
       if (!XP.win12.active) renderStartMenu();
       renderQuickLaunch(); updateClock();
@@ -404,8 +406,13 @@
     screen.style.backgroundImage=wallpaper==='win12' && XP.win12 ? XP.win12.wallpaper() : wallpaper==='bliss'?"url('assets/wallpapers/bliss.jpg')":'none';screen.style.backgroundColor=getSetting('desktopColor','#3a6ea5');screen.style.setProperty('--desktop-icon',getSetting('iconSize','normal')==='large'?'48px':'32px');const trackpad=getSetting('inputMode','direct')==='trackpad';screen.classList.toggle('trackpad',trackpad);$('#virtual-cursor').hidden=!(getSetting('mouseCursorEnabled',true)&&(trackpad||window.XP?.overlayCursorActive));if(trackpad)renderCursor();$('#input-mode').title=trackpad?t('触控板模式 · 点击切换','Trackpad mode · click to change'):t('直接触控 · 点击切换','Direct touch · click to change');}
   const displayPercent=(key,fallback,min,max)=>{const value=Number(getSetting(key,fallback));return Number.isFinite(value)?clamp(value,min,max):fallback;};
   let appearanceSignature='';
+  const systemMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const motionReduced = () => !!getSetting('reduceMotion', false) || systemMotion.matches;
+  systemMotion.addEventListener('change', syncAppearance);
   function syncAppearance(){
-    const detail={action:'set',theme:getSetting('theme','xp') === 'win12' ? 'win12' : 'xp',scale:desktopScale,fontScale:displayPercent('desktopTextScale',100,85,140)/100,orientation:['landscape','reverseLandscape','portrait','auto'].includes(getSetting('desktopOrientation','landscape'))?getSetting('desktopOrientation','landscape'):'landscape',viewport:{width:innerWidth,height:innerHeight}};
+    const detail={action:'set',reduceMotion:motionReduced(),theme:getSetting('theme','xp') === 'win12' ? 'win12' : 'xp',scale:desktopScale,fontScale:displayPercent('desktopTextScale',100,85,140)/100,orientation:['landscape','reverseLandscape','portrait','auto'].includes(getSetting('desktopOrientation','landscape'))?getSetting('desktopOrientation','landscape'):'landscape',viewport:{width:innerWidth,height:innerHeight}};
+    screen.classList.toggle('xpf-reduce-motion', detail.reduceMotion);
+    if (detail.reduceMotion) screen.querySelectorAll('.cursor-wave,.xpf-test-wave').forEach(wave => wave.remove());
     window.dispatchEvent(new CustomEvent('xp:appearance',{detail}));
     const signature=JSON.stringify(detail);if(signature===appearanceSignature||!window.WinoidNative?.postMessage)return;
     appearanceSignature=signature;requestNative('desktopAppearance',detail).catch(()=>{if(appearanceSignature===signature)appearanceSignature='';});
@@ -492,9 +499,62 @@
   document.addEventListener('gotpointercapture',event=>{if(touchState?.mousePointers.has(event.pointerId))touchState.mousePointers.set(event.pointerId,event.target);},true);
   for(const type of ['pointerup','pointercancel'])document.addEventListener(type,event=>touchState?.mousePointers.delete(event.pointerId),true);
   for(const type of ['click','dblclick'])document.addEventListener(type,event=>{const pending=cancelledNativePointer;if(event.isTrusted&&pending&&performance.now()<pending.until&&(event.target===pending.target||pending.target?.contains(event.target))){event.preventDefault();event.stopImmediatePropagation();}},true);
-  const cursorShapes={default:['xp-white-arrow.png',0,0],move:['xp-move.png',15,16],'ns-resize':['xp-size-ns.png',15,16],'ew-resize':['xp-size-ew.png',16,16],'nwse-resize':['xp-size-nwse.png',16,16],'nesw-resize':['xp-size-nesw.png',16,16],text:['text.cur',8,12],pointer:['link.cur',12,1]};
-  function cursorKind(target){if(drag?.type==='window')return 'move';const side=drag?.type==='resize'?drag.side:target?.closest('.resize-handle')?.className.match(/resize-(nw|ne|sw|se|n|s|e|w)(?:\s|$)/)?.[1];if(side)return side==='n'||side==='s'?'ns-resize':side==='e'||side==='w'?'ew-resize':side==='nw'||side==='se'?'nwse-resize':'nesw-resize';return target?.closest('input,textarea,[contenteditable]')?'text':'default';}
-  function updateCursor(target){const kind=cursorKind(target),shape=cursorShapes[kind],img=$('#virtual-cursor');img.dataset.kind=kind;img.src='assets/cursors/'+shape[0];img.style.marginLeft=-shape[1]+'px';img.style.marginTop=-shape[2]+'px';screen.dataset.cursor=drag?.type==='window'?'move':drag?.type==='resize'?kind:'';}
+  const cursorShapes={default:['xp-white-arrow.png',0,0],move:['xp-move.png',15,16],'ns-resize':['xp-size-ns.png',15,16],'ew-resize':['xp-size-ew.png',16,16],'nwse-resize':['xp-size-nwse.png',16,16],'nesw-resize':['xp-size-nesw.png',16,16],text:['text.cur',8,12],pointer:['link.cur',12,1],progress:['xp-white-arrow.png',0,0]};
+  const cursorThemes = {
+    xp: [t('经典白', 'XP White'), '#3178ce'], ink: [t('墨黑', 'Ink'), '#637698'],
+    glacier: [t('冰蓝', 'Glacier'), '#358bff'], mint: [t('薄荷', 'Mint'), '#00b494'],
+    iris: [t('鸢尾紫', 'Iris'), '#9d62ef'], amber: [t('琥珀', 'Amber'), '#ed841d'],
+    rose: [t('玫瑰', 'Rose'), '#e74a86'], ivory: [t('象牙白', 'Ivory'), '#9f6b13'], ocean: [t('深海', 'Deep Sea'), '#087d98'],
+    cherry: [t('樱桃红', 'Cherry'), '#d22d43'], citrus: [t('青柠绿', 'Citrus'), '#567a12'], copper: [t('赤铜', 'Copper'), '#af532e'],
+    aurora: [t('极光', 'Aurora'), '#8249ce'], graphite: [t('石墨', 'Graphite'), '#3e4857'], cobalt: [t('钴蓝', 'Cobalt'), '#315bf1']
+  };
+  let cursorTheme = 'xp', cursorPulse = false;
+  function cursorShape(kind, theme = cursorTheme) {
+    if (theme === 'xp') return cursorShapes[kind];
+    const [x,y] = ['default','progress'].includes(kind) ? [2,2] : kind === 'pointer' ? [12,3] : [16,16];
+    return [theme + '/' + kind + '.png', x, y];
+  }
+  function applyCursorTheme() {
+    const name = getSetting('cursorTheme', 'xp');
+    cursorTheme = Object.hasOwn(cursorThemes, name) ? name : 'xp';
+    cursorPulse = !!getSetting('cursorPulse', true);
+    screen.dataset.cursorTheme = cursorTheme;
+    screen.style.setProperty('--cursor-accent', cursorThemes[cursorTheme][1]);
+    for (const kind of Object.keys(cursorShapes)) {
+      const [src,x,y] = cursorShape(kind);
+      screen.style.setProperty('--cursor-' + kind, kind === 'progress' && cursorTheme === 'xp' ? 'progress' : 'url("assets/cursors/' + src + '") ' + x + ' ' + y + ',' + kind);
+    }
+    updateCursor(pointerTarget());
+  }
+  function pulseCursor(target, x, y, button) {
+    if (!cursorPulse || motionReduced() || ![0,2].includes(button) ||
+        !screen.contains(target) || target?.closest('.xp-native-viewport,.app-ie-viewport,.xpf-ring-test') ||
+        isGameTouchTarget(target) || (screen.classList.contains('trackpad') && $('#virtual-cursor').hidden)) return;
+    const wave = element('span', 'cursor-wave');
+    wave.setAttribute('aria-hidden', 'true');
+    wave.style.left = x / desktopScale + 'px'; wave.style.top = y / desktopScale + 'px';
+    if (button === 2) wave.classList.add('secondary');
+    screen.append(wave);
+    wave.onanimationend = () => wave.remove();
+    setTimeout(() => wave.remove(), 450);
+  }
+  document.addEventListener('pointerdown', e => {
+    if (['mouse', 'pen'].includes(e.pointerType)) pulseCursor(e.target,e.clientX,e.clientY,e.button);
+  }, true);
+  screen.addEventListener('click', e => {
+    if (e.isTrusted && (e.pointerType === 'touch' || e.sourceCapabilities?.firesTouchEvents) && !e.defaultPrevented) pulseCursor(e.target,e.clientX,e.clientY,0);
+  });
+  function cursorKind(target){if(drag?.type==='window')return 'move';const side=drag?.type==='resize'?drag.side:target?.closest('.resize-handle')?.className.match(/resize-(nw|ne|sw|se|n|s|e|w)(?:\s|$)/)?.[1];if(side)return side==='n'||side==='s'?'ns-resize':side==='e'||side==='w'?'ew-resize':side==='nw'||side==='se'?'nwse-resize':'nesw-resize';if(cursorTheme!=='xp'&&target?.closest('button:enabled,a[href],[role=button],select'))return 'pointer';return target?.closest('input,textarea,[contenteditable]')?'text':'default';}
+  function updateCursor(target) {
+    const kind = cursorKind(target), img = $('#virtual-cursor');
+    if (img.dataset.kind !== kind || img.dataset.theme !== cursorTheme) {
+      const [src,x,y] = cursorShape(kind);
+      img.dataset.kind = kind; img.dataset.theme = cursorTheme;
+      img.src = 'assets/cursors/' + src;
+      img.style.marginLeft = -x + 'px'; img.style.marginTop = -y + 'px';
+    }
+    screen.dataset.cursor = drag?.type === 'window' ? 'move' : drag?.type === 'resize' ? kind : '';
+  }
   document.addEventListener('pointermove',event=>{if(event.isTrusted&&event.pointerType==='mouse'&&window.XP){XP.overlayCursorActive=false;if(getSetting('inputMode','direct')!=='trackpad')$('#virtual-cursor').hidden=true;}if(event.pointerType!=='touch')updateCursor(event.target);});
   document.addEventListener('pointerdown',event=>{if(event.button===0)queueMicrotask(()=>updateCursor(event.target));});
   for(const type of ['pointerup','pointercancel'])document.addEventListener(type,event=>queueMicrotask(()=>updateCursor(document.elementFromPoint(event.clientX,event.clientY))));
@@ -508,7 +568,7 @@
     if(route==='native'){if(type==='pointercancel')cancelledNativePointer={target,until:performance.now()+2000};nativeMessage({type:'desktopInput',action:'domPointer',x:cursor.x*desktopScale,y:cursor.y*desktopScale,eventType:type.replace('pointer',''),...(gestureId>0?{gestureId}:{})});return;}
     const values={bubbles:true,cancelable:true,clientX:cursor.x*desktopScale,clientY:cursor.y*desktopScale,button,buttons:buttons??(type==='pointerup'||type==='pointercancel'?0:type==='pointerdown'?(button===2?2:1):0),pointerId:999,pointerType:'mouse',isPrimary:true};target.dispatchEvent(new PointerEvent(type,values));
   }
-  function dispatchClick(button=0){if(drag?.menuSizing){finishDesktopDrag(button===2);return;}const target=pointerTarget();if(!target)return;if(button===0&&XP.deviceInfo?.trustedPointer&&!isGameTouchTarget(target)&&!target.closest('.app-ie-viewport,.xp-native-viewport')){nativeMessage({type:'desktopInput',action:'domPointer',eventType:'click',x:cursor.x*desktopScale,y:cursor.y*desktopScale});lastTap={target,time:Date.now()};return;}const args={bubbles:true,cancelable:true,clientX:cursor.x*desktopScale,clientY:cursor.y*desktopScale,button};if(button===2){lastTap=null;target.dispatchEvent(new MouseEvent('contextmenu',args));return;}if(target.closest('.app-ie-viewport,.xp-native-viewport')){target.dispatchEvent(new CustomEvent('xp:desktop-pointer',{bubbles:true,cancelable:true,detail:{type:'click',x:args.clientX,y:args.clientY,button:0,buttons:0}}));lastTap={target,time:Date.now()};return;}dispatchMouse('pointerdown',0,target);dispatchMouse('pointerup',0,target);target.dispatchEvent(new MouseEvent('click',{...args,detail:1}));if(lastTap&&Date.now()-lastTap.time<500&&lastTap.target===target){target.dispatchEvent(new MouseEvent('dblclick',{...args,detail:2}));lastTap=null;}else lastTap={target,time:Date.now()};if(target.matches('input,textarea,select,[contenteditable]'))target.focus();}
+  function dispatchClick(button=0){if(drag?.menuSizing){finishDesktopDrag(button===2);return;}const target=pointerTarget();if(!target)return;if(button===0&&XP.deviceInfo?.trustedPointer&&!isGameTouchTarget(target)&&!target.closest('.app-ie-viewport,.xp-native-viewport')){nativeMessage({type:'desktopInput',action:'domPointer',eventType:'click',x:cursor.x*desktopScale,y:cursor.y*desktopScale});lastTap={target,time:Date.now()};return;}const args={bubbles:true,cancelable:true,clientX:cursor.x*desktopScale,clientY:cursor.y*desktopScale,button};if(button===2){lastTap=null;pulseCursor(target,args.clientX,args.clientY,2);target.dispatchEvent(new MouseEvent('contextmenu',args));return;}if(target.closest('.app-ie-viewport,.xp-native-viewport')){target.dispatchEvent(new CustomEvent('xp:desktop-pointer',{bubbles:true,cancelable:true,detail:{type:'click',x:args.clientX,y:args.clientY,button:0,buttons:0}}));lastTap={target,time:Date.now()};return;}dispatchMouse('pointerdown',0,target);dispatchMouse('pointerup',0,target);target.dispatchEvent(new MouseEvent('click',{...args,detail:1}));if(lastTap&&Date.now()-lastTap.time<500&&lastTap.target===target){target.dispatchEvent(new MouseEvent('dblclick',{...args,detail:2}));lastTap=null;}else lastTap={target,time:Date.now()};if(target.matches('input,textarea,select,[contenteditable]'))target.focus();}
   function trackpadContext(state){if(touchState!==state||state.context||state.cancelled||state.moved)return;state.context=true;dispatchClick(2);}
   function trackpadRelease(state,cancel=false){
     if(!state?.held)return;const target=state.dragTarget,route=state.dragRoute;state.held=false;state.dragTarget=null;state.dragRoute=null;
@@ -603,7 +663,7 @@
     if(state.two){event.preventDefault();directClickSuppression={target:state.target,until:Date.now()+700};}
     if(event.touches.length)return;
     directTouch=null;
-    if(state.two&&!state.moved&&!state.cancelled&&Date.now()-state.time<HOLD_DELAY&&state.target.isConnected)state.target.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:state.x,clientY:state.y}));
+    if(state.two&&!state.moved&&!state.cancelled&&Date.now()-state.time<HOLD_DELAY&&state.target.isConnected){pulseCursor(state.target,state.x,state.y,2);state.target.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:state.x,clientY:state.y}));}
   },{capture:true,passive:false});
   screen.addEventListener('touchcancel',()=>{if(directTouch?.two)directClickSuppression={target:directTouch.target,until:Date.now()+700};directTouch=null;},{capture:true});
   screen.addEventListener('contextmenu',event=>{
@@ -617,7 +677,10 @@
   window.addEventListener('blur',()=>{resetDirectTouch();clearTrackpad();lastTap=null;});
 
   const XP=window.XP={lang,t,icon,image,element,windows,openWindow,renderDesktop,renderStartMenu,iconPositionKey,getDesktopEntries,activateDesktop,getWindow:id=>windows.get(id),dialog,notify,showTrayPopup,showContextMenu,hideContextMenu,closeStartMenu,getSetting,saveSetting,applySettings,setLanguage,openExternal,openBrowser,browserRequest:requestNative,browserPost,openSystemApp,exportFile,storage,shutdown,handleBack,toggleDesktop,openTaskManager,nativeAvailable:!!window.WinoidNative?.postMessage,get scale(){return desktopScale;},get activeWindow(){return windows.get(activeId);}};
-  XP.cursorState=function(){const kind=$('#virtual-cursor').dataset.kind||'default',shape=cursorShapes[kind]||cursorShapes.default;return {x:cursor.x*desktopScale,y:cursor.y*desktopScale,visible:!!getSetting('mouseCursorEnabled',true)&&(getSetting('inputMode','direct')==='trackpad'||!!XP.overlayCursorActive),kind,hotspotX:shape[1],hotspotY:shape[2],scale:desktopScale,width:kind==='default'?24:32,height:kind==='default'?24:32};};
+  XP.cursorThemes = cursorThemes;
+  XP.cursorShape = cursorShape;
+  XP.motionReduced = motionReduced;
+  XP.cursorState=function(){const kind=$('#virtual-cursor').dataset.kind||'default',shape=cursorShape(kind);return {theme:cursorTheme,pulse:cursorPulse,x:cursor.x*desktopScale,y:cursor.y*desktopScale,visible:!!getSetting('mouseCursorEnabled',true)&&(getSetting('inputMode','direct')==='trackpad'||!!XP.overlayCursorActive),kind,hotspotX:shape[1],hotspotY:shape[2],scale:desktopScale,width:kind==='default'?24:32,height:kind==='default'?24:32};};
   XP.desktopInput=function(payload){
     if(!payload||typeof payload!=='object')return false;
     if(payload.action==='setting'){

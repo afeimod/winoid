@@ -1,6 +1,6 @@
 /* A small XP blue busy ring beside the arrow, never a blocking launch screen. */
 #screen.xp-launch-busy:not(.trackpad),
-#screen.xp-launch-busy:not(.trackpad) * { cursor: progress !important; }
+#screen.xp-launch-busy:not(.trackpad) * { cursor: var(--cursor-progress, progress) !important; }
 .xp-launch-cursor {
   position: absolute;
   z-index: 31001;
@@ -8,7 +8,7 @@
   height: 12px;
   box-sizing: border-box;
   border: 2px solid #c4d8f4;
-  border-top-color: #1556ac;
+  border-top-color: var(--cursor-accent, #1556ac);
   border-right-color: #3c83db;
   border-radius: 50%;
   outline: 1px solid #ffffffc9;
@@ -33,7 +33,8 @@
   100% { opacity: 0; transform: translateY(-8px) scale(1.16); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .xp-launch-flash { animation-name: xp-shortcut-fade; }
-  .xp-launch-cursor { animation-duration: 1.4s; }
+  .xp-launch-flash { display: none; }
+  .xp-launch-cursor { animation: none; }
 }
-@keyframes xp-shortcut-fade { from { opacity: .9; } to { opacity: 0; } }
+.xpf-reduce-motion .xp-launch-cursor { animation: none; }
+.xpf-reduce-motion .xp-launch-flash { display: none; }

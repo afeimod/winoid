@@ -244,7 +244,7 @@ internal class EmbeddedCameraController(
         host.applyLayout(
             slot, clip, occluders, shown, m.optBoolean("trackpad"),
             (cx * factor + offsetX).toFloat(), (cy * factor + offsetY).toFloat(),
-            kind = cursor.optString("kind", "default"),
+            theme = cursor.optString("theme", "xp"), kind = cursor.optString("kind", "default"),
             showCursor = cursor.optBoolean("visible", true),
             hotspotX = (cursor.optDouble("hotspotX", 3.0).takeIf { it.isFinite() } ?: 3.0).toFloat() * factor,
             hotspotY = (cursor.optDouble("hotspotY", 5.0).takeIf { it.isFinite() } ?: 5.0).toFloat() * factor,
