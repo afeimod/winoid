@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import androidx.core.view.ViewCompat
@@ -44,7 +45,7 @@ object TerminalHost {
             imm.restartInput(view)
             val shown = imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
             if (!shown && android.os.Build.VERSION.SDK_INT >= 30) {
-                activity?.window?.insetsController?.show(WindowInsetsCompat.Type.ime())
+                activity?.window?.insetsController?.show(WindowInsets.Type.ime())
             }
         }
     }
