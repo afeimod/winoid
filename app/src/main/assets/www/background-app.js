@@ -18,7 +18,7 @@
     choose.type=clear.type='button';
     const label=()=>{const item=draft.stagedBackground;if(item)selected.textContent=item.entry.name+' · '+(item.entry.mime||'');else if(draft.customWallpaper?.assetId)selected.textContent=(draft.customWallpaper.name||tr('自定义背景','Custom background'))+' · '+draft.customWallpaper.mime;else selected.textContent=tr('未选择自定义背景。','No custom background selected.');};
     choose.onclick=async()=>{try{if(!XP.image?.chooseStorage)throw new Error(tr('图片浏览器尚未就绪。','The picture browser is unavailable.'));const result=await XP.image.chooseStorage({allowVideo:true});if(!result)return;draft.stagedBackground=result;draft.wallpaper='custom';label();}catch(err){XP.dialog({title:tr('自定义背景','Custom Background'),message:String(err.message||err),icon:'warning'});}};
-    clear.onclick=()=>{draft.stagedBackground=null;draft.customWallpaper=null;draft.wallpaper='bliss';label();};
+    clear.onclick=()=>{draft.stagedBackground=null;draft.customWallpaper=null;draft.wallpaper=draft.theme==='win12'?'win12':'bliss';label();};
     actions.append(choose,clear);section.append(title,note,selected,actions);panel.append(section);label();return section;
   }
   async function commit(draft){

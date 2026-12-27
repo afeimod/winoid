@@ -14,6 +14,7 @@
   };
   function image(name, cls) {
     const n = el('img', cls || 'app-icon'); n.src = icon(name); n.alt = '';
+    if (/^[a-z0-9-]+$/i.test(name)) { n.dataset.shellIcon = name; n.dataset.iconSrc = n.getAttribute('src'); }
     n.addEventListener('error', () => { if (!n.dataset.fallback) { n.dataset.fallback = '1'; n.src = icon('folder'); } });
     return n;
   }
@@ -141,6 +142,8 @@
   const fs = XP.fs = {
     get: id => cloneNode(rawNode(id)),
     all: () => fsData.nodes.map(cloneNode),
+    recentFiles: () => fsData.nodes.filter(n => n.type === 'file' && !isTrashed(n))
+      .sort((a, b) => b.modified - a.modified).map(({id,name,type,mime,modified}) => ({id,name,type,mime,modified})),
     list(id, options) { return fsData.nodes.filter(n => n.parent === id && ((options && options.includeDeleted) || !isTrashed(n))).map(cloneNode); },
     trash: () => fsData.nodes.filter(n => n.deleted).map(cloneNode),
     displayName(n) { if (typeof n === 'string') { if (builtinNames[n]) return tr.apply(null, builtinNames[n]); n = rawNode(n); } if (!n) return ''; if (builtinNames[n.id]) return tr.apply(null, builtinNames[n.id]); return XP.lang === 'en' && n.nameEn ? n.nameEn : n.name; },
@@ -733,7 +736,7 @@
   function displayProperties(initialTab) {
     const id = 'display-properties'; if (state.has(id)) { const old = state.get(id); old.selectTab(initialTab || 'desktop'); old.win.focus(); return old.win; }
     const box = app('app-properties'); let win, currentTab = initialTab || 'desktop';
-    let draft = { wallpaper: setting('wallpaper', 'bliss'), customWallpaper: setting('customWallpaper', null), stagedBackground: null, desktopColor: setting('desktopColor', '#3a6ea5'), iconSize: setting('iconSize', 'normal'), inputMode: setting('inputMode', 'direct'), pointerSpeed: Number(setting('pointerSpeed', 1)), uiScale: Number(setting('uiScale', 100)), desktopTextScale: Number(setting('desktopTextScale', 100)), desktopOrientation: setting('desktopOrientation', 'landscape'), language: XP.lang || setting('language', 'zh-CN') };
+    let draft = { theme: XP.win12.active ? 'win12' : 'xp', win12Mode: XP.win12.mode, wallpaper: setting('wallpaper', 'bliss'), customWallpaper: setting('customWallpaper', null), stagedBackground: null, desktopColor: setting('desktopColor', '#3a6ea5'), iconSize: setting('iconSize', 'normal'), inputMode: setting('inputMode', 'direct'), pointerSpeed: Number(setting('pointerSpeed', 1)), uiScale: Number(setting('uiScale', 100)), desktopTextScale: Number(setting('desktopTextScale', 100)), desktopOrientation: setting('desktopOrientation', 'landscape'), language: XP.lang || setting('language', 'zh-CN') };
     const tabs = el('div', 'xp-tabs app-property-tabs'), panel = el('div', 'app-property-panel'); box.append(tabs, panel);
     const tabDefs = [['theme', '主题', 'Themes'], ['desktop', '桌面', 'Desktop'], ['appearance', '外观', 'Appearance'], ['input', '鼠标与输入', 'Mouse & Input'], ['language', '语言', 'Language']];
     tabDefs.forEach(def => { const b = button(tr(def[1], def[2]), () => selectTab(def[0]), 'app-property-tab'); b.dataset.tab = def[0]; tabs.append(b); });
@@ -742,11 +745,34 @@
     function selectTab(name) {
       currentTab = tabDefs.some(d => d[0] === name) ? name : 'desktop'; tabs.querySelectorAll('button').forEach(b => b.classList.toggle('selected', b.dataset.tab === currentTab)); panel.replaceChildren();
       if (currentTab === 'theme' || currentTab === 'desktop' || currentTab === 'appearance') {
-        const preview = el('div', 'app-display-monitor'); const screen = el('div', 'app-display-preview ' + (draft.wallpaper === 'bliss' ? 'bliss' : 'blue')); screen.style.backgroundColor = draft.wallpaper === 'blue' ? draft.desktopColor : ''; const small = el('div', 'app-display-window'); small.append(el('div', 'app-display-title', tr('活动窗口', 'Active Window')), el('div', 'app-display-content', tr('窗口文本', 'Window Text')), button(tr('确定', 'OK'), () => messageBox(tr('显示预览', 'Display Preview'), tr('这是当前主题的预览。单击“应用”以保存所选设置。', 'This is a preview of the current theme. Click Apply to save your settings.')))); screen.append(small); preview.append(screen); panel.append(preview);
+        const preview = el('div', 'app-display-monitor'); const screen = el('div', 'app-display-preview ' + (draft.wallpaper === 'bliss' ? 'bliss' : 'blue')); screen.style.backgroundColor = draft.wallpaper === 'blue' ? draft.desktopColor : ''; const small = el('div', 'app-display-window'); small.append(el('div', 'app-display-title', tr('活动窗口', 'Active Window')), el('div', 'app-display-content', tr('窗口文本', 'Window Text')), button(tr('确定', 'OK'), () => messageBox(tr('显示预览', 'Display Preview'), tr('这是当前主题的预览。单击“应用”以保存所选设置。', 'This is a preview of the current theme. Click Apply to save your settings.')))); screen.append(small);
+        if (draft.wallpaper === 'win12') screen.style.backgroundImage = XP.win12.wallpaper(draft.win12Mode);
+        if (draft.theme === 'win12') screen.dataset.mode = draft.win12Mode;
+        preview.append(screen); panel.append(preview);
       }
-      if (currentTab === 'theme') { panel.append(el('p', 'app-setting-note', tr('主题是桌面背景、窗口颜色和声音的组合。', 'A theme combines the desktop background, window colors, and sounds.'))); const select = el('select', 'xp-input'); select.append(el('option', '', 'Windows XP · Luna ' + tr('蓝色', 'Blue'))); panel.append(formRow(tr('主题：', 'Theme:'), select)); panel.append(el('p', 'app-setting-note', tr('本环境采用经典 Luna 蓝色外观。', 'This environment uses the classic Luna blue appearance.'))); }
+      if (currentTab === 'theme') {
+        const select = el('select', 'xp-input');
+        select.setAttribute('aria-label', tr('主题', 'Theme'));
+        select.append(new Option('Windows XP · Luna ' + tr('蓝色', 'Blue'), 'xp'), new Option('Windows 12', 'win12'));
+        select.value = draft.theme;
+        select.onchange = () => {
+          draft.theme = select.value;
+          if (['bliss', 'win12'].includes(draft.wallpaper)) draft.wallpaper = draft.theme === 'win12' ? 'win12' : 'bliss';
+          selectTab('theme');
+        };
+        panel.append(formRow(tr('主题：', 'Theme:'), select));
+        if (draft.theme === 'win12') {
+          const mode = el('select', 'xp-input');
+          mode.setAttribute('aria-label', tr('颜色模式', 'Color mode'));
+          mode.append(new Option(tr('浅色', 'Light'), 'light'), new Option(tr('深色', 'Dark'), 'dark'));
+          mode.value = draft.win12Mode;
+          mode.onchange = () => { draft.win12Mode = mode.value; selectTab('theme'); };
+          panel.append(formRow(tr('颜色模式：', 'Color mode:'), mode));
+        }
+        panel.append(el('p', 'app-setting-note', tr('应用主题将更新开始菜单、任务栏和窗口。自定义背景和纯色背景会保留。', 'Update Start, the taskbar and windows. Custom and solid backgrounds are preserved.')));
+      }
       if (currentTab === 'desktop') {
-        const wallpapers = el('div', 'app-wallpaper-list'); [['bliss', '蓝天白云 · Bliss', 'Bliss'], ['blue', '纯色背景', 'Solid Color']].forEach(w => { const b = button(tr(w[1], w[2]), () => { draft.wallpaper = w[0]; draft.stagedBackground=null; selectTab('desktop'); }, 'app-wallpaper-option' + (draft.wallpaper === w[0] ? ' selected' : '')); wallpapers.append(b); }); panel.append(formRow(tr('背景：', 'Background:'), wallpapers)); const colorInput = input(''); colorInput.type = 'color'; colorInput.value = draft.desktopColor; colorInput.addEventListener('input', () => { draft.desktopColor = colorInput.value; const preview = panel.querySelector('.app-display-preview'); if (draft.wallpaper === 'blue') preview.style.backgroundColor = draft.desktopColor; }); panel.append(formRow(tr('颜色：', 'Color:'), colorInput)); panel.append(el('p', 'app-setting-note', tr('选择纯色时使用此颜色。Bliss 壁纸按屏幕铺满。', 'The selected color is used for a solid background. Bliss fills the screen.'))); if (XP.background?.renderProperties) XP.background.renderProperties(panel,draft);
+        const wallpapers = el('div', 'app-wallpaper-list'); [['bliss', '蓝天白云 · Bliss', 'Bliss'], ['win12', 'Windows 12 · 光影', 'Windows 12 · Glow'], ['blue', '纯色背景', 'Solid Color']].forEach(w => { const b = button(tr(w[1], w[2]), () => { draft.wallpaper = w[0]; draft.stagedBackground=null; selectTab('desktop'); }, 'app-wallpaper-option' + (draft.wallpaper === w[0] ? ' selected' : '')); wallpapers.append(b); }); panel.append(formRow(tr('背景：', 'Background:'), wallpapers)); const colorInput = input(''); colorInput.type = 'color'; colorInput.value = draft.desktopColor; colorInput.addEventListener('input', () => { draft.desktopColor = colorInput.value; const preview = panel.querySelector('.app-display-preview'); if (draft.wallpaper === 'blue') preview.style.backgroundColor = draft.desktopColor; }); panel.append(formRow(tr('颜色：', 'Color:'), colorInput)); panel.append(el('p', 'app-setting-note', tr('选择纯色时使用此颜色。Bliss 壁纸按屏幕铺满。', 'The selected color is used for a solid background. Bliss fills the screen.'))); if (XP.background?.renderProperties) XP.background.renderProperties(panel,draft);
       }
       if (currentTab === 'appearance') {
         const percentControl = (key, label, min, max) => {
@@ -777,9 +803,11 @@
     }
     async function apply(close) {
       if (draft.language !== (XP.lang || 'zh-CN') && !XP.setLanguage) { const answer = await choice(tr('更改显示语言', 'Change Display Language'), tr('语言更改需要重新加载桌面。请先保存打开的文件。现在重新加载吗？', 'Changing language reloads the desktop. Save open files first. Reload now?'), [{ label: tr('重新加载', 'Reload'), value: true }, { label: tr('取消', 'Cancel'), value: false }]); if (!answer) return; }
-      try { if (XP.background?.commit) await XP.background.commit(draft); ['wallpaper', 'desktopColor', 'iconSize', 'inputMode', 'pointerSpeed', 'uiScale', 'desktopTextScale', 'desktopOrientation'].forEach(key => saveSetting(key, draft[key])); if (XP.applySettings) XP.applySettings(); if (draft.language !== (XP.lang || 'zh-CN')) { if (XP.setLanguage) XP.setLanguage(draft.language); else { saveSetting('language', draft.language); location.reload(); } return; } if (close) win.close(); else notify(tr('显示属性', 'Display Properties'), tr('设置已保存并应用。', 'Settings have been saved and applied.')); } catch (e) { handleError(e); }
+      try { if (XP.background?.commit) await XP.background.commit(draft); ['theme', 'win12Mode', 'wallpaper', 'desktopColor', 'iconSize', 'inputMode', 'pointerSpeed', 'uiScale', 'desktopTextScale', 'desktopOrientation'].forEach(key => saveSetting(key, draft[key])); if (XP.applySettings) XP.applySettings(); if (draft.language !== (XP.lang || 'zh-CN')) { if (XP.setLanguage) XP.setLanguage(draft.language); else { saveSetting('language', draft.language); location.reload(); } return; } if (close) win.close(); else notify(tr('显示属性', 'Display Properties'), tr('设置已保存并应用。', 'Settings have been saved and applied.')); } catch (e) { handleError(e); }
     }
-    win = openWindow({ id, title: tr('显示 属性', 'Display Properties'), icon: 'display', width: 475, height: 520, minWidth: 400, minHeight: 460, resizable: false, content: box, onClose: () => state.delete(id) }); state.set(id, { win, selectTab }); selectTab(currentTab); return win;
+    win = openWindow({ id, title: tr('显示 属性', 'Display Properties'), icon: 'display', width: 475, height: 520, minWidth: 400, minHeight: 460, resizable: false, content: box, onClose: () => state.delete(id) }); state.set(id, { win, selectTab });
+    win.setThemeMode = mode => { draft.win12Mode = mode; if (['theme', 'desktop', 'appearance'].includes(currentTab)) selectTab(currentTab); };
+    selectTab(currentTab); return win;
   }
   function controlPanel() {
     if(XP.features)return XP.features.open('control');
@@ -811,6 +839,7 @@
     return win;
   }
   function aboutApp() {
+    if (XP.win12?.active) return XP.win12.about();
     const id = 'about'; const box = app('app-about'); box.append(el('div', 'app-about-brand', 'winoid'), el('div', 'app-about-subtitle', 'Microsoft® Windows® XP ' + tr('风格桌面', 'Style Desktop'))); const info = el('div', 'app-about-info'); info.append(image('computer', 'app-about-icon'), el('div', '', tr('winoid\n本地桌面 · Luna 风格 · 版本 1.0', 'winoid\nLocal Desktop · Luna Style · Version 1.0'))); box.append(info, el('hr'), el('p', '', tr('本环境运行在 Android 上，是对经典 Windows XP 外观与交互的致敬。它并不是 Windows 操作系统，也不能运行 Windows 原版 EXE 程序。', 'This environment runs on Android and pays tribute to the look and interaction of classic Windows XP. It is not the Windows operating system and cannot run original Windows EXE programs.')), el('p', 'app-about-note', tr('文件、绘画和设置保存在应用本地存储中。Android 网页直接显示在 XP 桌面的 LinBrowser 窗口内；浏览器预览通过 HTTPS 外部链接打开。品牌及图标归其各自权利人所有。', 'Files, drawings, and settings are saved in app-local storage. Android websites appear directly inside the XP desktop LinBrowser window; browser preview opens HTTPS external links. Brands and icons belong to their respective owners.'))); const actions = el('div', 'app-dialog-actions'); let win; actions.append(button(tr('视频播放兼容性', 'Video Playback Compatibility'), () => openSourceLicenses()), button(tr('确定', 'OK'), () => win.close())); box.append(actions); win = openWindow({ id, title: tr('关于 winoid', 'About winoid'), icon: 'computer', width: 485, height: 400, minWidth: 370, minHeight: 330, resizable: false, content: box }); return win;
   }
   function helpApp() {
@@ -1040,6 +1069,9 @@
       if (['solitaire', 'freecell', 'hearts', 'spider'].includes(name)) return XP.cardGames.launch(name);
       if (name === 'pinball') return XP.pinballGame.launch();
       if (name === 'games') return XP.gamesCatalog.launch();
+      if (name === 'settings' && XP.win12?.active) return XP.win12.settings();
+      if (name === 'feedback') return XP.win12.feedback();
+      if (name === 'taskmgr') return XP.openTaskManager();
       if (name === 'computer') return explorer('__computer__'); if (name === 'phone' || name === 'storage') return explorer('__phone__');
       if (name === 'documents' || name === 'music' || name === 'desktop') return explorer(name); if (name === 'pictures' && XP.image?.browseStorage) return XP.image.browseStorage(); if (name === 'pictures') return explorer('pictures');
       if (name === 'network') return explorer('__network__'); if (name === 'recycle') return explorer('__recycle__');

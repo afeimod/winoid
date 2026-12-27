@@ -1,0 +1,12 @@
+Windows 12 video-inspired theme for winoid
+
+The light, dark and login backgrounds are cleaned stills from the supplied
+Screenrecorder-2026-12-26-14-39-50-532-3.mp4 (37 s, 10 s and 2 s).
+The video, its audio, and the original web desktop's code are not included.
+
+*_color.svg files are Microsoft Fluent UI System Icons from the npm package
+@fluentui/svg-icons 1.1.348, under the MIT license in Fluent-LICENSE.txt.
+https://github.com/microsoft/fluentui-system-icons
+
+Other SVGs were drawn for this theme using the supplied video as reference.
+This is an unofficial theme. Existing app-specific icons keep their own licenses.

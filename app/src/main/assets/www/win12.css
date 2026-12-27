@@ -1,0 +1,244 @@
+/* Only the preview is shared with Luna. All geometry is in scaled desktop pixels. */
+.app-display-preview[data-mode] .app-display-window { background:#f5f6ffdc; color:#18203b; border:1px solid #ffffffaa; border-radius:8px; overflow:hidden }
+.app-display-preview[data-mode=dark] .app-display-window { background:#262639ef; color:white }
+.app-display-preview[data-mode] .app-display-title { color:inherit; background:#8298d626; font-weight:500 }
+.app-display-preview[data-mode] .app-display-content { color:inherit }
+#screen[data-theme=win12] {
+  --taskbar-height:46px; --ink:#191b29; --sub:#55586c; --glass:rgba(240,243,255,.71);
+  --card:rgba(255,255,255,.4); --hover:#ffffff80; --edge:#7882af35; --field:#ffffffac;
+  --focus:#336fd4; --solid:#f6f6ff; --list:#eff2fcba; --select:#5486f333;
+  --shadow:0 6px 25px #15295340,0 1px 5px #1a165520; --gradient:linear-gradient(120deg,#b567c9,#397fd4);
+  --frost:blur(26px) saturate(125%); --dock:0 3px 14px #14183638,inset 0 1px #ffffff45;
+  font-family:'Segoe UI','MiSans VF','Microsoft YaHei','Noto Sans CJK SC',sans-serif; color:var(--ink);
+}
+#screen[data-theme=win12][data-mode=dark] {
+  --ink:#f5f6ff; --sub:#c0c4d6; --glass:rgba(31,32,49,.8); --card:#99afe217; --hover:#b7c8fc2a;
+  --edge:#dce6ff24; --field:#1f2136cc; --focus:#8ec6ff; --solid:#282a3b; --list:#363b50b8; --select:#478cfd5c;
+  --shadow:0 7px 28px #0007,0 1px 5px #0004; --dock:0 3px 15px #0007,inset 0 1px #ffffff17;
+}
+[data-theme=win12] .desktop-icon { border-radius:7px; text-shadow:0 1px 2px #000,0 0 4px #10122c; gap:3px; font-size:.96rem }
+[data-theme=win12] .desktop-icon img { filter:drop-shadow(0 2px 2px #16214243) }
+[data-theme=win12] .desktop-icon:is(:hover,.selected) { background:#87b6fc42; border-color:#ffffff70 }
+[data-theme=win12] .desktop-icon.selected .icon-label { background:none; outline:none }
+[data-theme=win12] :where(.w12-panel,#start-menu,#tray-popup,#taskbar,.w12-about) button { background:none; border:0; color:inherit; padding:4px; border-radius:6px }
+[data-theme=win12] :where(.w12-panel,#start-menu,#tray-popup,#taskbar) button:is(:hover,:focus-visible) { background-color:var(--hover) }
+[data-theme=win12] :is(button,input):focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+[data-theme=win12] :is(#task-buttons,#start-menu,#tray-popup,#context-menu) * { scrollbar-width:thin; scrollbar-color:var(--edge) transparent }
+/* Floating groups retain the original task and tray controls. */
+#screen[data-theme=win12] #taskbar { left:50%; transform:translateX(-50%); bottom:6px; height:34px; width:max-content; max-width:calc(100% - 12px); background:none; box-shadow:none; gap:5px; color:var(--ink);  }
+#screen[data-theme=win12].desktop-fullscreen #taskbar { display:none }
+[data-theme=win12] #taskbar :is(#start-button,#quick-launch,#task-buttons,#system-tray,#clock-button,#w12-mode) {
+  height:100%; padding:2px; margin:0; border:1px solid var(--edge); background:var(--glass); border-radius:9px; box-shadow:var(--dock); backdrop-filter:var(--frost);
+}
+[data-theme=win12] #taskbar #start-button { min-width:34px; width:34px; text-shadow:none; margin-right:-6px; padding:4px; border-right:0; border-radius:9px 0 0 9px; box-shadow:none }
+[data-theme=win12] #taskbar #start-button img { filter:none; width:22px; height:22px }
+[data-theme=win12] #taskbar #start-button.active { background-color:var(--hover); filter:none }
+[data-theme=win12] #start-button span,[data-theme=win12] .task-button span,[data-theme=win12] #task-buttons:empty { display:none }
+[data-theme=win12] #taskbar #quick-launch { flex:none; padding-left:0; padding-right:3px;  border-radius:0 9px 9px 0; border-left:0 }
+[data-theme=win12] #quick-launch button,[data-theme=win12] #taskbar .task-button { display:grid; place-content:center; width:29px; height:29px; min-width:0; padding:3px; box-shadow:none; flex:0 0 29px; position:relative; text-shadow:none }
+[data-theme=win12] #taskbar #w12-mode { width:34px; flex:none; padding:4px }
+[data-theme=win12] :is(#quick-launch,.task-button,#w12-mode) img { width:21px; height:21px; pointer-events:none }
+[data-theme=win12] #taskbar #task-buttons { flex:0 1 auto; min-width:36px; gap:1px; overflow:auto hidden; scrollbar-width:none; align-items:center; overscroll-behavior:contain }
+[data-theme=win12] #taskbar .task-button.active { background:var(--hover) }
+[data-theme=win12] .task-button:after { content:''; position:absolute; bottom:0; left:50%; transform:translateX(-50%); width:5px; height:2px; background:var(--sub); border-radius:5px }
+[data-theme=win12] .task-button.active:after { width:15px; background:var(--focus) }
+[data-theme=win12] #taskbar #system-tray { background:none; padding:0; border:0; box-shadow:none; backdrop-filter:none; gap:0 }
+[data-theme=win12] #taskbar .tray-button:not(.clock) { height:100%; min-width:24px; padding:4px; background:var(--glass); backdrop-filter:var(--frost); border-radius:0 }
+[data-theme=win12] #taskbar #input-mode { border-radius:9px 0 0 9px }
+[data-theme=win12] #taskbar #volume-button { border-radius:0 9px 9px 0 }
+[data-theme=win12] #taskbar :is(.tray-button,#w12-mode,#start-button):hover { background-color:var(--solid) }
+[data-theme=win12][data-mode=dark] :is(#input-mode,#volume-button) img { filter:brightness(0) invert(1) }
+[data-theme=win12] #taskbar #clock-button { margin-left:5px; min-width:78px; white-space:pre; font:500 11px/13px 'Segoe UI',sans-serif; text-shadow:none; padding:2px 6px; font-variant-numeric:tabular-nums }
+/* Start menu and tray panels */
+[data-theme=win12] :is(#start-menu,.xp-popup:not(.window-size-capture),#notification,.xp-window:not(.desktop-fullscreen),.session-card) {
+  background:var(--glass); backdrop-filter:var(--frost); box-shadow:var(--shadow); border:1px solid var(--edge); border-radius:14px; color:var(--ink);
+}
+[data-theme=win12] #start-menu {
+  left:50%; bottom:47px; transform:translateX(-50%); width:min(616px,calc(100% - 20px)); height:402px; max-height:calc(100% - 93px);
+  grid-template: minmax(0,1fr) / minmax(0,34fr) minmax(0,66fr); gap:12px; padding:10px; overflow:visible; border-radius:18px;
+}
+[data-theme=win12] #start-menu.w12-expanded { width:calc(100% - 26px); height:calc(100% - 93px) }
+[data-theme=win12] #start-menu:not([hidden]),[data-theme=win12] #tray-popup:not([hidden]) { animation:w12-rise .17s ease-out }
+@keyframes w12-rise { from { margin-bottom:-12px; opacity:.2 } }
+.w12-left,.w12-card,.w12-right,.w12-top { min-width:0; min-height:0 }
+.w12-left,.w12-card,.w12-right { display:flex; flex-direction:column; gap:10px }
+.w12-avatar { width:44px; height:44px; border-radius:50%; padding:6px; background:#f7f7fa; box-shadow:0 2px 7px #23244938 }
+[data-theme=win12] #start-menu .w12-account { position:relative; padding-top:32px; font-size:1.65rem; line-height:1.3; flex:none }
+.w12-account .w12-avatar { width:68px; height:68px; position:absolute; top:-43px; left:50%; transform:translateX(-50%); padding:9px }
+.w12-account span,.w12-item span,.w12-profile strong,.w12-profile span,.w12-item small { display:block; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.w12-search { width:100%; min-width:0; border-radius:6px; background:var(--field); border:1px solid var(--edge); border-bottom:2px solid var(--edge); padding:5px 8px; color:inherit; flex:none }
+.w12-search::placeholder { color:var(--sub) }
+.w12-search:focus { border-bottom-color:var(--focus); outline:none }
+.w12-list,.w12-pins,.w12-recent,.w12-widget-list { min-height:0; overflow:auto; overscroll-behavior:contain; flex:1; align-content:start }
+.w12-item,.w12-profile { display:flex; align-items:center; width:100%; min-width:0; gap:8px; text-align:left; min-height:29px }
+.w12-item img { width:20px; height:20px; flex:none }
+.w12-item small,.w12-date small,.w12-muted { color:var(--sub); font-size:.86rem }
+.w12-card { padding:8px; background:var(--card); border:1px solid var(--edge); border-radius:10px; box-shadow:0 2px 5px #282b530d; gap:5px }
+.w12-top { display:flex; gap:8px; height:61px; flex:none }
+.w12-top .w12-folders { flex:1; flex-direction:row; padding:3px; align-items:center; justify-content:space-around; gap:0 }
+.w12-folders .w12-item,.w12-pins .w12-item,.w12-widget-list .w12-item { flex-direction:column; justify-content:start; gap:3px; font-size:.86rem; text-align:center }
+.w12-folders .w12-item span,.w12-pins .w12-item span,.w12-widget-list .w12-item span { max-width:100% }
+.w12-folders img,.w12-pins img,.w12-widget-list img { width:27px; height:27px }
+.w12-date { text-align:right; min-width:125px; font-variant-numeric:tabular-nums }
+.w12-date img { width:16px; height:16px; vertical-align:middle }
+.w12-date div { font:500 1.7rem/1.16 'Segoe UI',sans-serif }
+.w12-date small { display:block }
+[data-theme=win12] #start-menu .w12-date button { font:16px/20px sans-serif; padding:1px 5px }
+.w12-right>section { flex:1 }
+.w12-right:has(.w12-more)>section:not(.w12-more) { display:none }
+.w12-heading { display:flex; align-items:center; justify-content:space-between; font-weight:600; font-size:1.08rem; padding:0 4px }
+[data-theme=win12] :is(#start-menu,#tray-popup,.w12-panel,.w12-about) .w12-accent { background:var(--gradient); padding:3px 9px; color:white; font-size:.9rem; border-radius:5px; font-weight:500 }
+.w12-accent:hover { filter:brightness(1.13) }
+.w12-pins,.w12-widget-list,.w12-recent { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:1px 0 }
+.w12-recent { grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px }
+.w12-recent img { width:23px; height:23px }
+.w12-recent .w12-item { font-size:.94rem }
+.w12-recent .w12-muted { grid-column:1/-1; text-align:center }
+[data-theme=win12] #tray-popup { left:50%!important; transform:translateX(-50%); bottom:47px!important; right:auto!important; max-height:calc(100% - 52px); max-width:calc(100% - 12px); overflow:auto }
+.w12-widgets { width:660px; max-width:100%; height:390px; display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:5px }
+.w12-widget-list { grid-template-columns:repeat(3,minmax(0,1fr)) }
+[data-theme=win12] :is(.w12-panel,.w12-widget-list) button[aria-pressed=true] { background:var(--select); box-shadow:inset 3px 0 var(--focus) }
+[data-theme=win12] #notification { bottom:50px; padding:15px 25px 15px 15px }
+[data-theme=win12] #notification:after { display:none }
+[data-theme=win12] :is(.context-item,.calendar-title,.calendar-grid .weekday,#notification button) { color:inherit }
+[data-theme=win12] .context-item { border-radius:6px; min-height:28px }
+[data-theme=win12] .context-item:hover:not(:disabled) { background:var(--select); color:var(--ink) }
+[data-theme=win12] .context-item:disabled { opacity:.5; text-shadow:none }
+[data-theme=win12] .context-divider { border-color:var(--edge) }
+/* Window frames retain the original content dimensions for native surfaces. */
+[data-theme=win12] .xp-window:not(.desktop-fullscreen) { border-width:0 3px 3px; border-color:transparent }
+[data-theme=win12] .xp-window.maximized { border-radius:0 }
+[data-theme=win12] .xp-window.inactive { box-shadow:0 3px 15px #14163930 }
+[data-theme=win12] .xp-window .xp-titlebar { padding:0 0 0 8px; gap:7px; background:none; color:var(--ink); font-weight:500; text-shadow:none }
+[data-theme=win12] .xp-window.inactive .xp-titlebar { opacity:.75 }
+#screen[data-theme=win12] .window-controls button { height:28px; width:38px; border:0; border-radius:4px; color:var(--ink); background:none; box-shadow:none; text-shadow:none; font:17px/26px Arial!important; filter:none }
+#screen[data-theme=win12] .window-controls button:hover { background:var(--hover) }
+#screen[data-theme=win12] .window-controls .win-close:hover { color:white; background:#d6304b }
+[data-theme=win12] .window-controls :is(.win-min,.win-max)::before { display:block; left:14px; top:10px; width:10px; height:10px; border:1px solid currentColor; border-radius:2px; background:none }
+[data-theme=win12] .window-controls .win-min::before { height:1px; border:none; background:currentColor; top:15px }
+[data-theme=win12] .maximized .win-max::after { left:17px; top:7px; border:1px solid currentColor; border-radius:2px; border-left:0; border-bottom:0 }
+[data-theme=win12] .resize-grip { opacity:.15 }
+[data-theme=win12] .xp-scrollbar { background:none; border-color:transparent }
+[data-theme=win12] .xp-scrollbar button { background:none; border:0; color:var(--sub); opacity:.5 }
+[data-theme=win12] .xp-scroll-thumb { background:var(--sub); opacity:.45; border:4px solid transparent; background-clip:padding-box; border-radius:8px; box-shadow:none }
+[data-theme=win12] .xp-window-body:has(>.w12-panel,>.w12-about,>.xp-dialog-content) { color:var(--ink) }
+.w12-panel { display:grid; grid-template-columns:min(28%,218px) minmax(0,1fr); gap:14px; height:100%; min-height:0; padding:10px 12px; overflow:hidden; user-select:none }
+.w12-panel :is(aside,main) { overflow:auto; min-width:0; padding:0 12px 4px 0 }
+.w12-panel h1 { margin:2px 0 16px; font-size:1.65rem; font-weight:600 }
+.w12-panel .w12-profile { font-size:1.13rem; min-height:54px; margin-bottom:8px }
+.w12-profile img { width:40px; height:40px }
+.w12-panel .w12-search { margin-bottom:12px }
+[data-theme=win12] .w12-panel .w12-item { padding:7px 10px; margin:2px 0 }
+[data-theme=win12] .w12-panel main>.w12-item { background:var(--card); margin-bottom:5px; flex-direction:row; min-height:48px; padding:12px 16px; gap:12px; font-size:1.12rem }
+.w12-panel main .w12-item b { margin-left:auto; color:var(--sub) }
+.w12-themes { display:flex; gap:12px; margin-bottom:16px }
+[data-theme=win12] .w12-panel .w12-themes button { background-size:cover; background-position:center; width:47%; height:102px; color:white; text-shadow:0 1px 3px #000; padding:68px 10px 5px; text-align:left }
+.w12-themes [aria-pressed=true] { outline:2px solid var(--focus); outline-offset:-2px }
+.w12-task-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:12px; align-items:center; border-bottom:1px solid var(--edge); padding:3px }
+.w12-about { padding:22px; text-align:center }
+.w12-about img { width:70px; height:70px }
+.w12-about h1 { font-size:2rem; margin:8px 0 }
+[data-theme=win12] #session-overlay { background:#191c394f; backdrop-filter:blur(14px) }
+/* Also rendered into the offline Android startup clip by tools/generate-win12-boot.mjs. */
+.w12-boot {
+  position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; outline:0;
+  color:#f6f8ff; background:radial-gradient(ellipse 43% 50% at 50% 44%,#10142d, #050615 52%,#000 100%);
+  font:400 min(7.2cqh,9.6cqw)/1.2 'Segoe UI',Roboto,'MiSans VF',sans-serif;
+  animation:w12-boot-fade 3.6s ease-in-out both;
+}
+#session-overlay .w12-boot:focus-visible { outline:none }
+.w12-boot-brand {
+  position:absolute; left:50%; top:44%; transform:translate(-50%,-50%);
+  display:flex; flex-direction:column; align-items:center; gap:.46em; white-space:nowrap;
+}
+.w12-boot-mark { position:relative; width:2.65em; height:2.65em; animation:w12-unfold .95s cubic-bezier(.19,.94,.32,1) both }
+.w12-boot-mark img { width:100%; height:100%; filter:drop-shadow(0 0 .52em #6353eb55) }
+.w12-boot-mark::after {
+  content:''; position:absolute; inset:0; -webkit-mask:url('assets/win12/flag.svg') center/contain no-repeat;
+  mask:url('assets/win12/flag.svg') center/contain no-repeat;
+  background:linear-gradient(115deg,transparent 38%,#d9f6ff9c,transparent 62%) 100% 0/330% 100%;
+  animation:w12-boot-shine 1.45s .55s ease-in-out both;
+}
+.w12-boot-name { letter-spacing:-.035em; animation:w12-boot-title .65s .34s ease-out both }
+.w12-boot-spinner {
+  position:absolute; top:77%; left:50%; width:.76em; height:.76em; margin-left:-.38em;
+  border:.07em solid #ffffff24; border-top-color:#dff4ff; border-right-color:#83afff; border-radius:50%;
+  animation:w12-boot-spin 1s cubic-bezier(.52,.22,.45,.82) infinite,w12-boot-title .4s .66s ease-out backwards;
+}
+@keyframes w12-boot-fade { 0%,100% { opacity:0 } 12%,89% { opacity:1 } }
+@keyframes w12-unfold { from { transform:perspective(9em) rotateY(-58deg) rotateX(20deg) scale(.6); opacity:0 } }
+@keyframes w12-boot-shine { to { background-position:0 0 } }
+@keyframes w12-boot-title { from { transform:translateY(.24em); opacity:0 } }
+@keyframes w12-boot-spin { to { transform:rotate(1turn) } }
+[data-theme=win12] .session-card { width:min(450px,95%); padding:24px }
+[data-theme=win12] .session-action { color:inherit }
+.w12-login { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:14px; background:#364baa url('assets/win12/login.webp') center/cover; font-size:1.6rem; text-shadow:0 1px 5px #192852 }
+.w12-login .w12-avatar { width:96px; height:96px; padding:13px }
+.w12-login button { border-radius:7px; min-width:72px; padding:6px 15px; background:#ffffff35; border:1px solid #ffffffae; color:white; font-size:1rem }
+.w12-login .w12-power { position:absolute; bottom:15px; right:15px; background:none; border:none; font-size:1.7rem; min-width:0 }
+.w12-login button:hover { background:#ffffff70 }
+/* App interiors that use the shared desktop controls. */
+[data-theme=win12] :is(.app-explorer,.app-properties,.app-notepad,.app-search) {
+  --app-text:var(--ink); --app-face:transparent; --app-border:var(--edge); font-family:inherit;
+}
+[data-theme=win12] :is(.app-explorer,.app-notepad,.app-search,.app-properties) :is(.app-menubar,.app-toolbar,.app-addressbar,.app-status,.app-task-body,.app-task-title,.app-task-note,.app-file-details-header,.app-wallpaper-list,.app-explorer-sidebar,.app-search-header) {
+  background:none; color:inherit; box-shadow:none; border-color:var(--edge);
+}
+[data-theme=win12] :is(.app-file-view,.app-property-panel,.app-notepad .app-notepad-editor,.app-search-results) { color:var(--ink); background:var(--list); border-color:var(--edge); box-shadow:none; border-radius:8px }
+[data-theme=win12] :is(.app-addressbar>label,.app-computer-group-title,.app-file-size,.app-drive-description,.app-file-type,.app-setting-note,.app-property-panel h3,.app-empty) { color:var(--sub); border-color:var(--edge) }
+[data-theme=win12] .app-explorer-sidebar { padding:6px 8px }
+[data-theme=win12] .app-task-body { padding:2px 6px; margin-bottom:4px }
+[data-theme=win12] .app-explorer .app-task-link { text-decoration:none; color:var(--ink); padding:4px }
+[data-theme=win12] .app-explorer .app-task-link:hover { background:var(--hover)!important }
+[data-theme=win12] :is(.app-explorer,.app-properties,.app-notepad,.app-search) :is(.xp-button,.xp-input),[data-theme=win12] :is(.xp-dialog-buttons,.session-card) .xp-button {
+  border-color:var(--edge); border-radius:6px; background:var(--field); box-shadow:none; color:var(--ink); text-shadow:none;
+}
+[data-theme=win12] .xp-app option { background:var(--solid); color:var(--ink) }
+[data-theme=win12] :is(.app-explorer,.app-notepad) :is(.app-menu-button,.app-toolbar-button,.app-file-item) { background:none; color:var(--ink); border:1px solid transparent; border-radius:6px }
+[data-theme=win12] .app-explorer .app-drive-item { background:var(--card); padding:9px }
+[data-theme=win12] :is(.app-explorer,.app-properties,.app-notepad,.app-search) .xp-button:is(:hover,.selected):not(:disabled) { background:var(--select); box-shadow:none; border-color:var(--edge) }
+[data-theme=win12] .app-explorer .app-file-item:is(:hover,.selected) { background:var(--select) }
+[data-theme=win12] .app-file-item.selected .app-file-name { background:none; color:inherit }
+[data-theme=win12] .app-properties .app-property-tab.selected { border:0; box-shadow:inset 0 -2px var(--focus)!important }
+[data-theme=win12] .app-properties .app-display-monitor { padding:4px; background:#313348; border:0; height:135px; width:245px }
+[data-theme=win12] .app-display-monitor:after { display:none }
+[data-theme=win12] .app-display-preview { border:0; border-radius:4px }
+[data-theme=win12] .app-display-preview:not([data-mode]) .app-display-window { color:black }
+[data-theme=win12] .app-display-preview[data-mode] .app-display-window button { color:inherit; background:#8298d626 }
+.w12-login .w12-power img { width:22px; filter:brightness(0) invert(1) }
+[data-theme=win12] .w12-pins .w12-item { padding:3px 1px }
+[data-theme=win12] #taskbar:has(#quick-launch[hidden]) #start-button { margin:0; border-radius:9px }
+[data-theme=win12][data-mode=dark] img:is([data-shell-icon=mouse],[data-shell-icon=keyboard],[data-shell-icon=volume]) { filter:brightness(0) invert(1) }
+[data-theme=win12] :is(.xpf-properties,.xpf-control,.app-calculator,.app-search) { background:transparent; color:var(--ink); font-family:inherit }
+[data-theme=win12] :is(.xpf-property-body,.xpf-control-main,.xpf-control-toolbar,.xpf-sidebar,.xpf-sidebar>strong,.app-calc-screen,.xpf-system-banner,.xpf-network-status,.xpf-storage-stats,.xpf-table,.xpf-calendar,.xpf-character-grid) { background:var(--card); border-color:var(--edge); box-shadow:none; color:var(--ink); border-radius:7px }
+[data-theme=win12] :is(.xpf-properties h2,.xpf-control-main h2,.xpf-status,.xpf-note,.xpf-group legend,.xpf-system-banner strong,.xpf-calendar-grid b,.app-calc-history,.app-search-header h3,.app-search-result small) { color:var(--sub) }
+[data-theme=win12] :is(.xpf-properties,.xpf-control,.app-calculator) :is(.xp-button,.xp-input),[data-theme=win12] .xp-control-list .xp-control-option { border-radius:6px; background:var(--card); color:var(--ink); box-shadow:none; text-shadow:none; border-color:var(--edge) }
+[data-theme=win12] .xp-control-list .xp-control-option { background:none }
+[data-theme=win12] .xp-control-host>.xp-control-button:after { color:inherit; border:none; background:none }
+[data-theme=win12] :is(.xpf-properties,.xpf-control,.app-calculator) .xp-button:is(:hover,.selected),[data-theme=win12] .xp-control-list .xp-control-option:is(.highlight,:hover) { background:var(--select) }
+[data-theme=win12] .app-calculator .app-calc-operator { color:var(--focus) }
+[data-theme=win12] .app-calculator .app-menubar { background:none; border-color:var(--edge) }
+[data-theme=win12] .app-calculator .app-calc-display { color:var(--ink) }
+[data-theme=win12] .xpf-taskbar-preview,[data-theme=win12] .xpf-taskbar-preview b { background:var(--card); color:var(--ink); border-radius:9px; border-color:var(--edge); font-style:normal }
+[data-theme=win12] .w12-list .w12-item { touch-action:pan-y!important }
+[data-theme=win12] #start-menu .w12-pins .w12-item { touch-action:pan-y!important }
+[data-theme=win12] .w12-panel aside .w12-item { padding:5px 8px }
+[data-theme=win12] #start-menu .w12-item img { pointer-events:none }
+[data-theme=win12] .w12-widgets .w12-list { flex:1 }
+[data-theme=win12] .w12-widget-date { display:block; width:100%; text-align:left; font-size:1.2rem; margin:4px 0 }
+[data-theme=win12] .w12-widget-date img { width:32px; vertical-align:middle; margin:0 9px }
+#screen[data-theme=win12] { container-type:size }
+@container (max-width:570px) {
+  [data-theme=win12] #start-menu { grid-template-columns:36% minmax(0,1fr); gap:6px; height:min(590px,calc(100% - 93px)) }
+  [data-theme=win12] .w12-pins { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  [data-theme=win12] .w12-recent { grid-template-columns:1fr }
+  [data-theme=win12] .w12-top { flex-direction:column-reverse; height:130px }
+  [data-theme=win12] .w12-date { text-align:center }
+  [data-theme=win12] .w12-widgets { grid-template-columns:1fr; grid-template-rows:1fr 1fr; height:500px }
+  [data-theme=win12] .app-explorer-sidebar { width:124px }
+}
+@container (max-width:430px) {
+  [data-theme=win12] #taskbar #quick-launch button { width:24px }
+  [data-theme=win12] #taskbar #system-tray .tray-button:not(.clock) { min-width:19px; padding:2px }
+  [data-theme=win12] #taskbar #clock-button { min-width:60px; padding:0 2px; font-size:10px }
+}

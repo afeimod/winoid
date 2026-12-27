@@ -15,7 +15,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import kotlin.math.roundToInt
 
-/** One-shot, offline cold-start video. The bundled clip is an explicitly labelled local remake. */
+/** Holds a black cover until the local desktop reports its saved theme, then plays once. */
 internal class StartupVideoController(
     private val context: Context,
     private val root: FrameLayout,
@@ -25,24 +25,20 @@ internal class StartupVideoController(
         setBackgroundColor(Color.BLACK)
         isClickable = true
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = "XP-style startup remake"
+        contentDescription = "Winoid startup"
         // Desktop input controls can call bringToFront while the page initializes.
         translationZ = 1000f
         setOnClickListener { finish() }
     }
     private val texture = TextureView(context).apply {
-        surfaceTextureListener = this@StartupVideoController
         isOpaque = true
     }
     private val poster = ImageView(context).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
-        runCatching {
-            context.assets.open(POSTER_ASSET).use { setImageBitmap(BitmapFactory.decodeStream(it)) }
-        }.onFailure { Log.w(TAG, "Startup poster unavailable", it) }
     }
     private var player: MediaPlayer? = null
     private var outputSurface: Surface? = null
-    private var started = false
+    private var videoAsset: String? = null
     private var finished = false
     private var playbackStarted = false
     private var videoWidth = 1280
@@ -54,6 +50,7 @@ internal class StartupVideoController(
 
     var isShowing = false
         private set
+    val awaitingTheme get() = isShowing && videoAsset == null
 
     init {
         overlay.addView(texture, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
@@ -62,11 +59,22 @@ internal class StartupVideoController(
     }
 
     fun start() {
-        if (started || finished) return
-        started = true
+        if (isShowing || finished) return
         isShowing = true
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         root.postDelayed(timeout, TIMEOUT_MS)
+    }
+
+    fun playForTheme(win12: Boolean) {
+        if (!awaitingTheme) return
+        videoAsset = if (win12) "boot/win12-startup.mp4" else "boot/xp-startup-remake.mp4"
+        videoHeight = if (win12) 720 else 960
+        if (!win12) runCatching {
+            context.assets.open("boot/xp-startup-remake-poster.png").use { poster.setImageBitmap(BitmapFactory.decodeStream(it)) }
+        }.onFailure { Log.w(TAG, "Startup poster unavailable", it) }
+        root.removeCallbacks(timeout)
+        root.postDelayed(timeout, TIMEOUT_MS)
+        texture.surfaceTextureListener = this
         if (texture.isAvailable) texture.surfaceTexture?.let(::prepare)
     }
 
@@ -86,6 +94,7 @@ internal class StartupVideoController(
 
     private fun prepare(surfaceTexture: SurfaceTexture) {
         if (!isShowing || player != null) return
+        val assetPath = videoAsset ?: return
         try {
             val media = MediaPlayer()
             player = media
@@ -127,7 +136,7 @@ internal class StartupVideoController(
                 true
             }
             // MP4 is stored uncompressed by AAPT, so this needs no cache copy or storage permission.
-            context.assets.openFd(VIDEO_ASSET).use { asset ->
+            context.assets.openFd(assetPath).use { asset ->
                 media.setDataSource(asset.fileDescriptor, asset.startOffset, asset.length)
             }
             media.prepareAsync()
@@ -174,8 +183,6 @@ internal class StartupVideoController(
 
     companion object {
         private const val TAG = "StartupVideo"
-        private const val VIDEO_ASSET = "boot/xp-startup-remake.mp4"
-        private const val POSTER_ASSET = "boot/xp-startup-remake-poster.png"
         private const val TIMEOUT_MS = 8000L
     }
 }

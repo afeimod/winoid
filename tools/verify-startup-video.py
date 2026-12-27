@@ -31,6 +31,23 @@ def frame(path: Path, time: float = 0, filters: str = "") -> bytes:
     return run(*args, "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
 
 
+def verify_win12() -> dict:
+    path = ASSETS / "boot/win12-startup.mp4"
+    probe = json.loads(run("ffprobe", "-v", "error", "-count_frames", "-show_streams", "-of", "json", str(path)))
+    video, = probe["streams"]  # Silent clip.
+    assert (video["codec_name"], video["profile"], video["pix_fmt"]) == ("h264", "Constrained Baseline", "yuv420p")
+    assert (video["width"], video["height"], video["r_frame_rate"]) == (1280, 720, "30/1")
+    assert int(video["nb_read_frames"]) == 108 and abs(float(video["duration"]) - 3.6) < 0.01
+    logo = "crop=400:270:440:170"
+    brightness = sum(frame(path, 1.3, logo))
+    assert brightness > 1_000_000, "Windows 12 logo missing"
+    assert all(sum(frame(path, t, logo)) < brightness * 0.1 for t in (0, 3.55)), "Expected fade in/out"
+    spinner = [frame(path, t, "crop=70:70:606:540") for t in (1.2, 1.5, 1.8)]
+    assert all(sum(abs(a-b) for a,b in zip(spinner[0], sample)) > 10000 for sample in spinner[1:]), "Spinner is static"
+    return {"video_sha256": generator.sha256(path), "frames_decoded": int(video["nb_read_frames"]),
+            "duration_seconds": float(video["duration"]), "silent": True}
+
+
 def main() -> None:
     generator.verify_bitmap()
     manifest = json.loads((ASSETS / "boot/xp-startup-remake.provenance.json").read_text())
@@ -82,7 +99,7 @@ def main() -> None:
     last = frame(video, 5.458333, crop)
     assert sum(last) < sum(original) * 0.25, "ending does not fade towards black"
     print(json.dumps({
-        "result": "passed", "source_sha256": generator.sha256(generator.BOOT_BITMAP),
+        "result": "passed", "win12": verify_win12(), "source_sha256": generator.sha256(generator.BOOT_BITMAP),
         "video_sha256": generator.sha256(video), "poster_sha256": generator.sha256(poster),
         "frames_decoded": int(v["nb_read_frames"]), "duration_seconds": float(probe["format"]["duration"]),
         "dimensions": [v["width"], v["height"]], "video_profile": v["profile"],

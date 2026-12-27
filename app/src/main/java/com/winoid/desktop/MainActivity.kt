@@ -225,6 +225,12 @@ class MainActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView, url: String) {
                 if (isLocalAsset(Uri.parse(url))) {
                     localDesktopPageReady = true
+                    // Older WebView providers may lack WEB_MESSAGE_LISTENER.
+                    if (startupVideo.awaitingTheme && trustedDesktop()) {
+                        view.evaluateJavascript("window.XP?.win12?.active === true") { value ->
+                            startupVideo.playForTheme(value == "true")
+                        }
+                    }
                     deliverPhoneIntent()
                     maybeStartStartupPermissionFlow()
                 }
@@ -361,6 +367,7 @@ class MainActivity : ComponentActivity() {
             if (storageBridge.handle(type, message, requestId, reply)) return
             when (type) {
                 "desktopAppearance" -> {
+                    startupVideo.playForTheme(message.optString("theme") == "win12")
                     val orientation = message.optString("orientation", "landscape")
                     require(orientation in setOf("landscape", "reverseLandscape", "portrait", "auto")) { "invalid_appearance" }
                     val data = DesktopAppearanceState.update(message, desktop.width)

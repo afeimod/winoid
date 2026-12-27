@@ -26,14 +26,35 @@
     for (const item of XP.extraPrograms || []) { const label = typeof item.label === 'function' ? item.label() : item.label; if (!rows.some(row => row.app === item.app)) rows.push({kind:'xp',app:item.app,icon:item.icon || 'file',label}); }
     return rows;
   }
+  function setPosition(id, position) {
+    const key = XP.iconPositionKey(), positions = XP.getSetting(key, {});
+    positions[id] = position;
+    XP.saveSetting(key, positions);
+  }
   function create(target, position) {
     const label = String(target.label || target.app || target.packageName).trim();
     let name = label.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').replace(/[. ]+$/,'').slice(0,130) || t('快捷方式','Shortcut');
     const base = name; let n = 2; while (XP.fs.list('desktop').some(item => item.name.toLowerCase() === (name+'.lnk').toLowerCase())) name = base+' ('+n+++')';
     const {kind='xp',app,args,packageName,activityName,icon='file'} = target;
     const node = XP.fs.create('desktop', name+'.lnk', JSON.stringify({version:1,kind,app,args,packageName,activityName,icon}), MIME);
-    if (position) { const positions=XP.getSetting('iconPositions',{}); positions[node.id]=position; XP.saveSetting('iconPositions',positions); }
+    if (position) setPosition(node.id, position);
     refresh(); return node;
+  }
+  function appKey(target) {
+    if (!target?.app || (target.kind && target.kind !== 'xp')) return null;
+    // Start uses direct commands for these Explorer destinations.
+    if (['network','recycle'].includes(target.app) && !target.args) return JSON.stringify(['explorer',target.app]);
+    return JSON.stringify([target.app,target.args]);
+  }
+  function sendToDesktop(target, position) {
+    const key = appKey(target);
+    const existing = key && XP.getDesktopEntries().find(entry =>
+      appKey(entry.file ? readShortcut(entry.file) : entry) === key);
+    if (!existing) return create(target, position);
+    if (position) {
+      setPosition(existing.id, position);
+      refresh();
+    }
   }
   function button(parent,label,action) { const b=E('button','xp-button',label); b.type='button'; b.onclick=()=>run(action); parent.append(b); return b; }
   function field(parent,label,value='',type='text') { const wrap=E('label','shortcut-field'), input=E('input','xp-input'); input.type=type; input.value=value; input.setAttribute('aria-label',label); wrap.append(E('span','',label),input); parent.append(wrap); return input; }
@@ -64,8 +85,8 @@
     button(ui.actions,t('保存','Save'),()=>{if(!name.value.trim())throw new Error(t('请输入名称。','Enter a name.'));const settings=overrides();settings[entry.id]={...settings[entry.id],label:name.value.trim(),icon:chosen};if(entry.file){const filename=shortcut?name.value.trim()+'.lnk':name.value.trim();XP.fs.rename(entry.id,filename);if(shortcut)XP.fs.write(entry.id,JSON.stringify({...shortcut,icon:chosen}),MIME);}XP.saveSetting('desktopEntrySettings',settings);refresh();ui.win.close();});button(ui.actions,t('取消','Cancel'),()=>ui.win.close());
   }
   function move(entry) {
-    const ui=frame('move-desktop-icon-'+entry.id,t('移动图标','Move Icon'),390,285);if(!ui)return;const pos=XP.getSetting('iconPositions',{})[entry.id]||{x:9,y:8};const x=field(ui.body,t('桌面横坐标','Desktop X'),pos.x,'number'),y=field(ui.body,t('桌面纵坐标','Desktop Y'),pos.y,'number');
-    button(ui.actions,t('移动','Move'),()=>{if(!Number.isFinite(x.valueAsNumber)||!Number.isFinite(y.valueAsNumber))throw new Error(t('请输入有效坐标。','Enter valid coordinates.'));const positions=XP.getSetting('iconPositions',{});positions[entry.id]={x:Math.max(0,x.valueAsNumber),y:Math.max(0,y.valueAsNumber)};XP.saveSetting('iconPositions',positions);refresh();ui.win.close();});button(ui.actions,t('取消','Cancel'),()=>ui.win.close());ui.body.append(E('p','',t('也可以直接拖动桌面图标改变位置。','You can also drag desktop icons to move them.')));
+    const ui=frame('move-desktop-icon-'+entry.id,t('移动图标','Move Icon'),390,285);if(!ui)return;const pos=XP.getSetting(XP.iconPositionKey(),{})[entry.id]||{x:9,y:8};const x=field(ui.body,t('桌面横坐标','Desktop X'),pos.x,'number'),y=field(ui.body,t('桌面纵坐标','Desktop Y'),pos.y,'number');
+    button(ui.actions,t('移动','Move'),()=>{if(!Number.isFinite(x.valueAsNumber)||!Number.isFinite(y.valueAsNumber))throw new Error(t('请输入有效坐标。','Enter valid coordinates.'));setPosition(entry.id,{x:Math.max(0,x.valueAsNumber),y:Math.max(0,y.valueAsNumber)});refresh();ui.win.close();});button(ui.actions,t('取消','Cancel'),()=>ui.win.close());ui.body.append(E('p','',t('也可以直接拖动桌面图标改变位置。','You can also drag desktop icons to move them.')));
   }
   function remove(entry) {XP.dialog({title:t('删除桌面图标','Delete Desktop Icon'),message:entry.file?t('将此桌面项目放入回收站？','Move this desktop item to the Recycle Bin?'):t('从桌面移除此快捷方式？应用仍可从开始菜单打开。','Remove this shortcut from the desktop? The app remains available in Start.'),buttons:[{label:t('删除','Delete'),onClick:()=>run(()=>{if(entry.file)XP.fs.remove(entry.id);else{const settings=overrides();settings[entry.id]={...settings[entry.id],hidden:true};XP.saveSetting('desktopEntrySettings',settings);}refresh();})},{label:t('取消','Cancel')}]});}
   function context(entry,event) {
@@ -78,14 +99,25 @@
   function bindStartItem(node,meta) {
     const match=meta.app?meta:catalog().find(item=>item.label===meta.label);if(!match)return;
     const target={kind:'xp',...match,...meta};node.style.touchAction='none';node.dataset.shortcutApp=target.app;
-    node.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();XP.showContextMenu(event.clientX,event.clientY,[{label:t('发送到桌面快捷方式','Send to Desktop'),action:()=>run(()=>create(target))}]);});
+    node.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();XP.showContextMenu(event.clientX,event.clientY,[{label:t('发送到桌面快捷方式','Send to Desktop'),action:()=>run(()=>sendToDesktop(target))}]);});
     node.addEventListener('pointerdown',event=>{if(event.button!==0)return;cancelGesture();const state={node,target,pointerId:event.pointerId,x:event.clientX,y:event.clientY,active:false,lastX:event.clientX,lastY:event.clientY};gesture=state;try{node.setPointerCapture(event.pointerId);}catch{}state.timer=setTimeout(()=>{if(gesture!==state)return;state.active=true;suppressed.set(node,Date.now()+1000);state.ghost=E('div','shortcut-drag-ghost');state.ghost.append(XP.image(target.icon),E('span','',target.label));document.body.append(state.ghost);positionGhost(state);},450);});
   }
   function positionGhost(state){if(state.ghost)Object.assign(state.ghost.style,{left:state.lastX+12+'px',top:state.lastY+12+'px'});}
   function cancelGesture(){if(!gesture)return;clearTimeout(gesture.timer);gesture.ghost?.remove();gesture=null;}
   document.addEventListener('pointermove',event=>{const state=gesture;if(!state||event.pointerId!==state.pointerId)return;state.lastX=event.clientX;state.lastY=event.clientY;if(!state.active&&Math.hypot(event.clientX-state.x,event.clientY-state.y)>12){cancelGesture();return;}if(state.active){event.preventDefault();positionGhost(state);}} ,{passive:false});
-  document.addEventListener('pointerup',event=>{const state=gesture;if(!state||event.pointerId!==state.pointerId)return;if(state.active){event.preventDefault();suppressed.set(state.node,Date.now()+1000);const hit=document.elementFromPoint(event.clientX,event.clientY);if(hit?.closest('#desktop')){run(()=>create(state.target,{x:event.clientX/XP.scale-35,y:event.clientY/XP.scale-20}));XP.closeStartMenu();}}cancelGesture();},true);
+  document.addEventListener('pointerup',event=>{const state=gesture;if(!state||event.pointerId!==state.pointerId)return;if(state.active){event.preventDefault();suppressed.set(state.node,Date.now()+1000);const hit=document.elementFromPoint(event.clientX,event.clientY);if(hit?.closest('#desktop')){run(()=>sendToDesktop(state.target,{x:event.clientX/XP.scale-35,y:event.clientY/XP.scale-20}));XP.closeStartMenu();}}cancelGesture();},true);
   document.addEventListener('pointercancel',cancelGesture);window.addEventListener('blur',cancelGesture);document.addEventListener('keydown',event=>{if(event.key==='Escape')cancelGesture();});
-  XP.shortcuts={create,createDialog,context,edit,move,catalog,read:readShortcut,bindStartItem,consumeStartClick:node=>(suppressed.get(node)||0)>Date.now(),decorateEntries(entries){const settings=overrides();return entries.filter(entry=>!settings[entry.id]?.hidden).map(entry=>{const custom=settings[entry.id],shortcut=readShortcut(entry.file);return {...entry,icon:custom?.icon||shortcut?.icon||entry.icon,label:()=>custom?.label||(shortcut?XP.fs.displayName(entry.file).replace(/\.lnk$/i,''):nameOf(entry))};});}};
+  function decorateEntries(entries) {
+    const settings = overrides(), links = new Map();
+    const visible = entries.filter(entry => !settings[entry.id]?.hidden).map(entry => {
+      const custom = settings[entry.id], shortcut = readShortcut(entry.file);
+      const label = custom?.label || (shortcut ? XP.fs.displayName(entry.file).replace(/\.lnk$/i,'') : nameOf(entry));
+      if (shortcut) links.set(label, appKey(shortcut));
+      return {...entry, icon:custom?.icon || shortcut?.icon || entry.icon, label:() => label};
+    });
+    // Keep saved files and named aliases. Only omit an identical built-in icon.
+    return visible.filter(entry => entry.file || links.get(entry.label()) !== appKey(entry));
+  }
+  XP.shortcuts={create,createDialog,context,edit,move,catalog,read:readShortcut,bindStartItem,consumeStartClick:node=>(suppressed.get(node)||0)>Date.now(),decorateEntries};
   XP.renderStartMenu();refresh();
 })();
