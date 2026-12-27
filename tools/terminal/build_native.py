@@ -7,15 +7,40 @@ from pathlib import Path
 import argparse, os, platform, shutil, subprocess, sys
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def is_ndk(path):
+    try:
+        return (path / 'toolchains/llvm/prebuilt').is_dir()
+    except PermissionError:
+        return False
+
+
+def find_ndk(explicit_path):
+    for value in (explicit_path, os.environ.get('ANDROID_NDK_HOME'), os.environ.get('ANDROID_NDK_ROOT')):
+        if value and is_ndk(Path(value)):
+            return Path(value)
+
+    sdk_roots = (os.environ.get('ANDROID_HOME'), os.environ.get('ANDROID_SDK_ROOT'))
+    search_dirs = [Path(root) / 'ndk' for root in sdk_roots if root]
+    search_dirs.append(Path.home() / '.cache/windroid-build')
+    for directory in search_dirs:
+        try:
+            candidates = sorted(directory.iterdir())
+        except (FileNotFoundError, NotADirectoryError, PermissionError):
+            continue
+        for candidate in candidates:
+            if is_ndk(candidate):
+                return candidate
+    return None
+
+
 p = argparse.ArgumentParser()
 p.add_argument('--ndk')
 p.add_argument('--output', default=str(ROOT / 'app/build/terminal-native'))
 p.add_argument('--abis', default='arm64-v8a,armeabi-v7a,x86,x86_64')
 a = p.parse_args()
-candidates = [a.ndk, os.environ.get('ANDROID_NDK_HOME'), os.environ.get('ANDROID_NDK_ROOT')]
-for base in [Path(os.environ.get('ANDROID_HOME', '/nonexistent')) / 'ndk', Path('/root/.cache/windroid-build')]:
-    if base.is_dir(): candidates += [str(v) for v in sorted(base.glob('*')) if (v / 'toolchains/llvm/prebuilt').is_dir()]
-ndk = next((Path(v) for v in candidates if v and (Path(v) / 'toolchains/llvm/prebuilt').is_dir()), None)
+ndk = find_ndk(a.ndk)
 if not ndk: sys.exit('Android NDK is required. Set ANDROID_NDK_HOME to NDK r26d (26.3.11579264).')
 prebuilts = ndk / 'toolchains/llvm/prebuilt'
 host = 'darwin-x86_64' if sys.platform == 'darwin' else 'windows-x86_64' if os.name == 'nt' else 'linux-x86_64'

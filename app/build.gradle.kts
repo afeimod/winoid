@@ -68,7 +68,7 @@ dependencies {
     implementation(project(":termux-x11"))
     implementation("androidx.preference:preference:1.1.1")
     implementation("com.github.luben:zstd-jni:1.5.6-3")
-    val composeBom = platform("androidx.compose:compose-bom:2024.06.00")
+    val composeBom = platform("androidx.compose:compose-bom:2025.11.01")
     implementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.13.1")
@@ -107,4 +107,16 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-apply(from = "terminal-native.gradle.kts")
+val terminalNativeOutput = layout.buildDirectory.dir("terminal-native")
+val terminalNativeBuild = tasks.register<Exec>("buildTerminalNative") {
+    group = "build"
+    description = "Build Winoid PTY JNI and binary-safe prefix relocation for all ABIs"
+    inputs.dir("src/main/cpp/termux")
+    inputs.file(rootProject.file("tools/terminal/build_native.py"))
+    inputs.property("androidNdkHome", providers.environmentVariable("ANDROID_NDK_HOME").orElse(""))
+    outputs.dir(terminalNativeOutput)
+    commandLine("python3", rootProject.file("tools/terminal/build_native.py").absolutePath,
+        "--output", terminalNativeOutput.get().asFile.absolutePath)
+}
+tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.contains("JniLib")) }
+    .configureEach { dependsOn(terminalNativeBuild) }

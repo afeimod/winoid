@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 30
     env:
       CI: 'true'
+      ANDROID_NDK_VERSION: '26.3.11579264'
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -48,7 +49,7 @@ jobs:
           echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --strict
           chmod +x gradlew
 
-      - name: Prepare Android SDK 36
+      - name: Prepare Android SDK 36 and NDK
         shell: bash
         run: |
           set -euo pipefail
@@ -61,11 +62,12 @@ jobs:
           if [ ! -x "$SDKMANAGER" ]; then
             SDKMANAGER="$(command -v sdkmanager)"
           fi
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           # Preserve sdkmanager status; yes may exit 141 after the reader exits.
           (set +o pipefail; yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null)
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools' "ndk;$ANDROID_NDK_VERSION"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
 
       - name: Build and lint APK
         env:
