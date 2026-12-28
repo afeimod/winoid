@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>桌面时钟</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#23344c;background:#f4f6fa;font:14px Arial,'Microsoft YaHei',sans-serif}
+main{display:grid;grid-template-columns:minmax(0,1fr) 262px;min-height:100vh}
+section{display:grid;place-items:center;padding:24px;background:radial-gradient(#ccd3df 1px,transparent 1px) 0 0/14px 14px}
+canvas{display:block;width:100%;height:218px}aside{padding:18px;background:white;border-left:1px solid #dce2ea}
+h2{font-size:15px;margin:0 0 12px}h2:not(:first-child){border-top:1px solid #dde3ec;padding-top:14px;margin-top:16px}
+label{display:flex;gap:6px;align-items:center;margin:10px 0;justify-content:space-between}
+input,select,button{font:inherit;color:inherit;accent-color:#1264bd}select,input[type=number],button{border:1px solid #b7c4d4;border-radius:4px;background:white;padding:5px}
+select{width:62%}input[type=range]{width:48%;margin:0}input[type=checkbox]{width:17px;height:17px;margin:0}output{width:40px;text-align:right}
+fieldset{margin:0;padding:0;min-width:0;border:0}fieldset:disabled{opacity:.55}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}.grid label{margin:5px 0}.grid input{width:64px}
+button{width:100%;margin-top:10px;background:#edf4ff;cursor:pointer}button:hover{background:#dcecff}
+@media(max-width:530px){main{grid-template-columns:1fr}section{padding:14px}canvas{height:155px}aside{border:0}}
+body.widget{background:transparent;overflow:hidden}.widget main,.widget section{display:block;padding:0;background:none}.widget canvas{height:100vh}.widget aside{display:none}
+</style>
+<main>
+  <section><canvas aria-label="当前时间"></canvas></section>
+  <aside>
+    <h2>表盘</h2>
+    <label>样式<select id="style"><option value="digital">数字</option><option value="flip">翻页</option><option value="analog">指针</option></select></label>
+    <label>主题<select id="theme"><option value="ink">午夜蓝</option><option value="paper">瓷白</option><option value="mint">薄荷绿</option><option value="clear">无背景</option></select></label>
+    <label>24 小时制<input type="checkbox" id="hour24"></label>
+    <label>显示秒数<input type="checkbox" id="seconds"></label>
+    <label>显示日期<input type="checkbox" id="date"></label>
+    <h2>桌面插件</h2>
+    <label>固定到桌面<input type="checkbox" id="enabled"></label>
+    <fieldset>
+      <label>透明度<input type="range" min="10" max="100" id="opacity"><output></output></label>
+      <div class="grid">
+        <label>宽<input type="number" min="96" id="width"></label><label>高<input type="number" min="54" id="height"></label>
+        <label>X<input type="number" min="0" id="x"></label><label>Y<input type="number" min="0" id="y"></label>
+      </div>
+      <button type="button" id="reset">重置位置和大小</button>
+    </fieldset>
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = document.querySelector('canvas'), c = canvas.getContext('2d');
+document.body.classList.toggle('widget',ape.widget);
+const config = {style:'digital',theme:'ink',hour24:true,seconds:true,date:true,...ape.state};
+const themes = {ink:['#132332','#f4fbff','#57e7ca'],paper:['#fff','#203040','#1865be'],mint:['#cff9e6','#124437','#0b7861'],clear:['transparent','#fff','#ffdf82']};
+function draw() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  const ratio = Math.min(3,devicePixelRatio);
+  canvas.width = w*ratio; canvas.height = h*ratio; c.scale(ratio,ratio);
+  const [bg,fg,accent] = themes[config.theme] || themes.ink;
+  const d = new Date(), hour = d.getHours(), min = d.getMinutes(), sec = d.getSeconds();
+  const pad = n => String(n).padStart(2,'0');
+  const parts = [pad(config.hour24 ? hour : hour%12 || 12),pad(min)];
+  if (config.seconds) parts.push(pad(sec));
+  const date = config.date ? d.toLocaleDateString(ape.lang,{month:'short',day:'numeric',weekday:'short'}) : '';
+  const suffix = !config.hour24 && config.style !== 'analog' ? (hour<12?' AM':' PM') : '';
+  const caption = date+suffix;
+  function box(x,y,width,height,r,color) {
+    c.fillStyle=color;c.beginPath();
+    if(c.roundRect)c.roundRect(x,y,width,height,r);else c.rect(x,y,width,height);
+    c.fill();
+  }
+  function text(str,x,y,size,color) {
+    c.font=`bold ${size}px Arial,sans-serif`; c.textAlign='center'; c.textBaseline='middle'; c.fillStyle=color;
+    c.fillText(str,x,y,w*.92);
+  }
+  if(bg==='transparent'){c.shadowColor='#000c';c.shadowBlur=5;}
+  const analog = config.style==='analog';
+  const side = Math.min(w,h), r=side*.47;
+  if(analog){
+    c.translate(w/2,h/2);c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.fillStyle=bg;c.fill();
+    function hand(angle,start,end,width,color){
+      c.save();c.rotate(angle*Math.PI*2);c.beginPath();c.moveTo(0,-r*start);c.lineTo(0,-r*end);c.lineWidth=r*width;c.lineCap='round';c.strokeStyle=color;c.stroke();c.restore();
+    }
+    for(let i=0;i<60;i++) hand(i/60,i%5?.89:.8,.92,i%5?.012:.035,i%5?fg:accent);
+    if(date)text(date,0,r*.44,r*.14,accent);
+    hand((hour+min/60)/12,-.07,.48,.08,fg);hand((min+sec/60)/60,-.08,.73,.052,fg);
+    if(config.seconds)hand(sec/60,-.15,.79,.025,accent);
+  }else{
+    box(0,0,w,h,side*.09,bg);
+    const y=h*(caption?.43:.52), size=Math.min(w/(parts.length*1.73),h*(caption?.51:.72));
+    if(config.style==='flip'){
+      const gap=w*.025, cell=(w*.88-gap*(parts.length-1))/parts.length;
+      parts.forEach((value,i)=>{
+        const x=w*.06+i*(cell+gap);
+        box(x,y-size*.61,cell,size*1.22,5,config.theme==='ink'?'#ffffff21':'#0002');
+        text(value,x+cell/2,y+size*.04,size,fg);box(x,y,cell,1,0,'#0006');
+      });
+    }else text(parts.join(':'),w/2,y,size,fg);
+    if(caption)text(caption,w/2,h*.8,Math.min(w*.065,h*.14),accent);
+  }
+}
+function sync() {
+  Object.assign(config,ape.state);
+  for (const key of ['style','theme']) $(key).value=config[key];
+  for (const key of ['hour24','seconds','date']) $(key).checked=config[key];
+  const layout={enabled:false,width:280,height:138,x:0,y:22,opacity:100,...ape.layout};
+  $('enabled').checked=layout.enabled;
+  document.querySelector('fieldset').disabled=!layout.enabled;
+  for (const key of ['opacity','width','height','x','y']) $(key).value=layout[key];
+  document.querySelector('output').value=layout.opacity+'%';
+  draw();
+}
+for (const key of Object.keys(config)) $(key).onchange=()=>{
+  config[key]=$(key).type==='checkbox'?$(key).checked:$(key).value; ape.save(config); draw();
+};
+$('enabled').onchange=()=>ape.setWidget({enabled:$('enabled').checked});
+$('opacity').oninput=()=>ape.setWidget({opacity:$('opacity').valueAsNumber});
+for(const key of ['width','height','x','y']) $(key).onchange=()=>ape.setWidget({[key]:$(key).valueAsNumber});
+$('reset').onclick=()=>ape.setWidget({width:280,height:138,x:100000,y:22,opacity:100});
+addEventListener('apechange',sync);new ResizeObserver(draw).observe(canvas);sync();setInterval(draw,1000);
+</script>
+</html>

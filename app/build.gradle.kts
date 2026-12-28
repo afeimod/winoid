@@ -5,6 +5,12 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val syncApeShop by tasks.registering(Sync::class) {
+    from(rootProject.file("apeshop")) { include("index.json", "*.ape") }
+    into(layout.buildDirectory.dir("ape-assets/www/apeshop"))
+}
+tasks.named("preBuild").configure { dependsOn(syncApeShop) }
+
 android {
     namespace = "com.winoid.desktop"
     compileSdk = 36
@@ -32,6 +38,7 @@ android {
 
     sourceSets {
         getByName("main") {
+            assets.srcDir(layout.buildDirectory.dir("ape-assets"))
             jniLibs.srcDir(layout.buildDirectory.dir("terminal-native"))
         }
     }

@@ -308,9 +308,10 @@
     {id:'linux-x11',icon:'linux-x11',label:()=>t('X11 显示','X11 Display'),app:'x11'},
     {id:'anwindmusic',icon:'anwindmusic',label:()=>t('AnWind 音乐','AnWind Music'),app:'music'},
     {id:'qq2009',icon:'assets/qq2009/mainpanel-icons/SideBar/QQBtn.png',label:()=>t('QQ2009 本地 AI','QQ2009 Local AI'),app:'qq2009'},
-    {id:'qq-game-hall',icon:'assets/qq-game-hall/qq-games-logo.png',label:()=>t('QQ游戏大厅','QQ Game Hall'),app:'qq-game-hall'}
+    {id:'qq-game-hall',icon:'assets/qq-game-hall/qq-games-logo.png',label:()=>t('QQ游戏大厅','QQ Game Hall'),app:'qq-game-hall'},
+    {id:'apeshop',icon:'apeshop',label:()=>t('APE 应用商店','APE Store'),app:'apeshop'}
   ];
-  function getDesktopEntries(){const files=XP.fs?.list('desktop')||[];const builtins=XP.win12?.active ? XP.win12.desktopEntries(desktopEntries) : desktopEntries;const entries=builtins.concat(files.map(node=>({id:node.id,icon:XP.fileIcon?.(node)||(node.type==='folder'?'folder':(node.mime||'').startsWith('image/')?'pictures':'txt'),label:()=>XP.fs.displayName(node),file:node})));return XP.shortcuts?.decorateEntries?.(entries)||entries;}
+  function getDesktopEntries(){const files=XP.fs?.list('desktop')||[];const builtins=XP.win12?.active ? XP.win12.desktopEntries(desktopEntries) : desktopEntries;const entries=builtins.concat(XP.ape?.entries() || [],files.map(node=>({id:node.id,icon:XP.fileIcon?.(node)||(node.type==='folder'?'folder':(node.mime||'').startsWith('image/')?'pictures':'txt'),label:()=>XP.fs.displayName(node),file:node})));return XP.shortcuts?.decorateEntries?.(entries)||entries;}
   function activateDesktop(entry){if(entry.file)XP.openFile?.(XP.fs.get(entry.id));else XP.launch(entry.app,entry.args);}
   function emptyRecycle(){if(!XP.fs?.trash().length){notify(t('回收站','Recycle Bin'),t('回收站是空的。','The Recycle Bin is empty.'));return;}dialog({title:t('清空回收站','Empty Recycle Bin'),message:t('永久删除回收站中的所有文件？此操作无法撤销。','Permanently delete all files in the Recycle Bin? This cannot be undone.'),icon:'warning',buttons:[{label:t('是','Yes'),onClick:()=>XP.fs.purge()},{label:t('否','No')}]});}
   function renameDesktop(entry){dialog({title:t('重命名','Rename'),message:t('请输入新名称：','Enter a new name:'),input:entry.file.name,buttons:[{label:t('确定','OK'),onClick:value=>{try{XP.fs.rename(entry.id,value);}catch(error){dialog({message:error.message,icon:'error'});}}},{label:t('取消','Cancel')}]});}

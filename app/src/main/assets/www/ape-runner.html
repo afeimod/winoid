@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; frame-src about:; base-uri 'none'; form-action 'none'">
+<script>
+// Never execute a package in a top-level or same-origin document.
+if (parent !== window && self.origin === 'null') addEventListener('message', event => {
+  if (event.source !== parent || !event.ports[0]) return;
+  const port = event.ports[0], {html, ...initial} = event.data;
+  window.ape = Object.assign(initial, {
+    save: state => port.postMessage({type:'save', state:JSON.stringify(state)}),
+    setWidget: options => port.postMessage({type:'widget', options})
+  });
+  port.onmessage = ({data}) => {
+    Object.assign(window.ape, data);
+    dispatchEvent(new CustomEvent('apechange', {detail:data}));
+  };
+  document.open();
+  document.write(html);
+  document.close();
+  addEventListener('pointerdown', () => port.postMessage({type:'focus'}), true);
+}, {once:true});
+</script>

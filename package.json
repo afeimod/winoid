@@ -4,6 +4,7 @@
   "private": true,
   "description": "Offline bilingual Windows XP desktop for the winoid Android application",
   "scripts": {
+    "ape:pack": "node tools/pack-ape.mjs",
     "preview": "node tools/preview.mjs",
     "test": "playwright test",
     "test:headed": "playwright test --headed",

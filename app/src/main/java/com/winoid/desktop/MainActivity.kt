@@ -237,6 +237,9 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return request.url.toString() !in setOf(
+                    "$ORIGIN/assets/www/ape-runner.html", "about:blank", "about:srcdoc"
+                )
                 if (isLocalAsset(request.url)) return false
                 if (request.isForMainFrame && request.hasGesture() && isExternalHttps(request.url)) {
                     openExternal(request.url)
@@ -247,10 +250,22 @@ class MainActivity : ComponentActivity() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                 desktopMedia.intercept(request)?.let { return it }
                 if (!isLocalAsset(request.url)) return blockedResponse()
+                if (request.url.path?.startsWith("/assets/www/ape-remote/") == true) {
+                    if (request.isForMainFrame || request.method != "GET") return blockedResponse()
+                    return ApeShop.fetch(request.url.path!!.removePrefix("/assets/www/ape-remote/"))
+                        ?: blockedResponse(404)
+                }
                 val response = assets.shouldInterceptRequest(request.url) ?: return blockedResponse(404)
+                // Only the opaque-origin APE frame can run packaged inline scripts.
+                if (request.url.toString() == "$ORIGIN/assets/www/ape-runner.html") {
+                    if (request.isForMainFrame) return blockedResponse()
+                    response.responseHeaders = mapOf("Content-Security-Policy" to
+                        "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; frame-src about:; base-uri 'none'; form-action 'none'")
+                    return response
+                }
                 // Defense in depth: scripts must be bundled files; desktop styling uses inline CSS.
                 response.responseHeaders = (response.responseHeaders ?: emptyMap()) + mapOf(
-                    "Content-Security-Policy" to "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
+                    "Content-Security-Policy" to "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src $ORIGIN/assets/www/ape-runner.html; base-uri 'none'; form-action 'none'",
                     "X-Content-Type-Options" to "nosniff",
                     "Referrer-Policy" to "no-referrer"
                 )

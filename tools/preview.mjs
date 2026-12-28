@@ -10,8 +10,9 @@ const server = http.createServer(async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return; }
   let pathname;
   try { pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); } catch { res.writeHead(400); res.end(); return; }
-  const file = path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
-  if (!file.startsWith(root + path.sep)) { res.writeHead(403); res.end(); return; }
+  const shop = /^\/apeshop\/(index\.json|[a-z0-9][a-z0-9._-]*\.ape)$/.exec(pathname);
+  const file = shop ? path.resolve(root, '../../../../../apeshop', shop[1]) : path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
+  if (!shop && !file.startsWith(root + path.sep)) { res.writeHead(403); res.end(); return; }
   try {
     const info = await stat(file);
     if (!info.isFile()) throw new Error('not file');

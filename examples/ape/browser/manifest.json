@@ -1,0 +1,6 @@
+{
+  "id": "winoid.html",
+  "name": "HTML 浏览器",
+  "version": "1.0.0",
+  "description": "直接打开本地 HTML 文件，切换源码与网页预览。支持粘贴代码、修改并刷新预览。"
+}

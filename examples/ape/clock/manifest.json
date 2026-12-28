@@ -1,0 +1,7 @@
+{
+  "id": "winoid.clock",
+  "name": "桌面时钟",
+  "version": "1.0.0",
+  "description": "数字、翻页和指针表盘，四种配色。可固定到桌面，自由拖动、缩放并调整透明度。",
+  "widget": true
+}

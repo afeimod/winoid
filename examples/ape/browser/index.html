@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>HTML 浏览器</title>
+<style>
+*{box-sizing:border-box}body{height:100vh;margin:0;display:flex;flex-direction:column;background:#edf1f6;font:14px Arial,'Microsoft YaHei',sans-serif;color:#23344c}
+header{display:flex;gap:6px;align-items:center;padding:8px;flex-wrap:wrap;border-bottom:1px solid #bfcada}
+button,span{background:white;border:1px solid #bcc9d8;border-radius:4px;padding:6px 10px;color:inherit;font:inherit}
+button{cursor:pointer}button:hover{border-color:#206ac5}button[aria-pressed=true]{background:#1762af;border-color:#1762af;color:white}
+span{flex:1;min-width:85px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:#415773}
+iframe,textarea{flex:1;min-height:0;border:0;width:100%;background:white}textarea{padding:16px;resize:none;font:14px/1.6 monospace;color:#133356;outline:0}
+footer{padding:5px 10px;font-size:12px}
+</style>
+<header>
+  <button id="open">打开文件</button><input type="file" accept="text/html,.htm,.html" hidden>
+  <span>欢迎页</span>
+  <button id="source">源码</button><button id="show">预览</button>
+</header>
+<textarea aria-label="HTML 源码" spellcheck="false" hidden></textarea>
+<iframe sandbox="" title="网页预览" referrerpolicy="no-referrer"></iframe>
+<footer>本地预览 · 脚本已禁用</footer>
+<script>
+const $=selector=>document.querySelector(selector);
+const editor=$('textarea'), frame=$('iframe'), picker=$('input');
+const home={name:'欢迎页',html:`<!doctype html>
+<meta charset="utf-8">
+<style>
+body{font:16px/1.7 Arial,sans-serif;color:#18354e;padding:8%}
+h1{font-size:28px}strong{color:#08776d}
+</style>
+<strong>&lt;html&gt;</strong>
+<h1>你好，Winoid</h1>
+<p>这是一个本地 HTML 页面。</p>`};
+function mode(preview){
+  editor.hidden=preview;frame.hidden=!preview;
+  $('#source').setAttribute('aria-pressed',String(!preview));$('#show').setAttribute('aria-pressed',String(preview));
+  if(preview)frame.srcdoc=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">`+editor.value;
+  else editor.focus();
+}
+function load(file){
+  $('span').textContent=file.name;editor.value=file.html;mode(true);
+  $('footer').textContent='本地预览 · 脚本已禁用';
+}
+$('#source').onclick=()=>mode(false);$('#show').onclick=()=>mode(true);
+$('#open').onclick=()=>picker.click();
+picker.onchange=async()=>{
+  const file=picker.files[0];picker.value='';if(!file)return;
+  try{
+    if(file.size>16*1024*1024) throw Error('文件超过 16 MB');
+    load({name:file.name,html:await file.text()});
+  }catch(error){$('footer').textContent=error.message;}
+};
+addEventListener('apechange',e=>{if(e.detail.file)load(e.detail.file)});load(ape.file||home);
+</script>
+</html>

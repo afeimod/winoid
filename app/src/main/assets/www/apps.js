@@ -219,12 +219,12 @@
   };
   XP.importFiles = function (parent) {
     parent = parent || 'documents'; requireFolder(parent);
-    const picker = el('input'); picker.type = 'file'; picker.multiple = true; picker.accept = 'text/*,image/*,audio/*,video/*,.txt,.lrc,.py,.md,.json,.csv,.mp4,.webm,.mov,.mkv';
+    const picker = el('input'); picker.type = 'file'; picker.multiple = true; picker.accept = 'text/*,image/*,audio/*,video/*,application/octet-stream,application/json,.ape,.html,.htm,.txt,.lrc,.py,.md,.json,.csv,.mp4,.webm,.mov,.mkv';
     picker.addEventListener('change', async () => {
       const files = Array.from(picker.files || []); let imported = 0;
       for (const file of files) {
         if (file.size > 3 * 1024 * 1024) { handleError(new Error(file.name + '\n' + tr('文件超过 3 MB 的虚拟文件导入上限。音频可以在音乐播放器直接打开。', 'This exceeds the 3 MB virtual file import limit. Audio can be opened directly in Music Player.'))); continue; }
-        const mediaMime = inferMime(file.name, file.type), textFile = isTextFile({ name: file.name, mime: mediaMime });
+        const mediaMime = inferMime(file.name, file.type), textFile = /\.ape$/i.test(file.name) || isTextFile({ name: file.name, mime: mediaMime });
         if (!textFile && !/^(image|audio|video)\//.test(mediaMime)) { handleError(new Error(file.name + '\n' + tr('支持文本、图像、音频和视频文件。不能运行 EXE 程序。', 'Text, image, audio, and video files are supported. EXE programs cannot run.'))); continue; }
         let name = file.name;
         if (validateName(name, parent)) { name = await askText(tr('导入文件', 'Import File'), tr('此名称不可用，请输入新名称：', 'This name is unavailable. Enter a new name:'), name, value => validateName(value, parent)); if (!name) continue; }
@@ -236,6 +236,7 @@
   function inferMime(name, declared) {
     const mime = String(declared || '').toLowerCase().split(';')[0].trim();
     const ext = String(name || '').toLowerCase().split('.').pop();
+    if (ext === 'ape') return 'application/x-winoid-ape';
     const textByExt = { txt:'text/plain',lrc:'text/plain',py:'text/x-python',pyw:'text/x-python',log:'text/plain',md:'text/markdown',markdown:'text/markdown',json:'application/json',csv:'text/csv',tsv:'text/tab-separated-values',xml:'application/xml',html:'text/html',htm:'text/html',css:'text/css',js:'text/javascript',mjs:'text/javascript',cjs:'text/javascript',yaml:'text/yaml',yml:'text/yaml',ini:'text/plain',cfg:'text/plain',conf:'text/plain',srt:'text/plain',vtt:'text/vtt' };
     if (textByExt[ext]) return textByExt[ext];
     if (mime && !['application/octet-stream','binary/octet-stream','application/unknown'].includes(mime)) return mime;
@@ -245,6 +246,7 @@
   function fileKind(n) {
     if (!n) return 'file';
     if (n.type === 'folder' || n.kind === 'directory' || n.target) return 'directory';
+    if (/\.ape$/i.test(n.name)) return 'ape';
     if (isTextFile(n)) return 'text';
     const mime = inferMime(n.name, n.mime);
     if (mime.startsWith('image/')) return 'image';
@@ -255,6 +257,7 @@
   function fileIcon(n) {
     const special = XP.fileTypeIcon?.(n); if (special) return special;
     const kind = fileKind(n);
+    if (kind === 'ape') return 'apeshop';
     if (kind === 'directory') return n.id === 'pictures' ? 'pictures' : n.id === 'music' ? 'music' : n.id === 'documents' ? 'documents' : 'folder';
     return ({ image:'pictures',audio:'anwindmusic',video:'media',text:'notepad',document:'txt' })[kind] || 'file';
   }
@@ -279,6 +282,8 @@
     if (typeof node === 'string') node = fs.get(node);
     if (!node) return; if (XP.shortcuts?.read(node)) return XP.openFile(node); if (node.type === 'folder') return explorer(node.id);
     node = Object.assign({},node,{mime:inferMime(node.name,node.mime)});
+    if (fileKind(node) === 'ape') return XP.ape.install(fs.read(node.id));
+    if (XP.ape?.handles(node.name)) return XP.ape.view(node.name, fs.read(node.id));
     if (/\.exe$/i.test(node.name)) { messageBox(tr('无法运行程序', 'Cannot Run Program'), tr('本环境是 Android XP 本地体验，不能运行 Windows 原版 EXE 程序。', 'This is the Android XP local experience and cannot run original Windows EXE programs.'), { icon: 'warning' }); return; }
     if(XP.wordpad&&(node.mime==='text/html'||/\.html?$/i.test(node.name)))return XP.launch('wordpad',{fileId:node.id});
     if (node.mime.startsWith('image/')) return XP.image?.open ? XP.image.open({fileId:node.id,name:node.name,mime:node.mime}) : pictureViewer(node);
@@ -383,13 +388,19 @@
       const data = loaded || await readPhoneFile(node);
       if (data.bytes.length > 3 * 1024 * 1024) { messageBox(tr('复制到本地磁盘', 'Copy to Local Disk'), tr('虚拟 C: 盘的单个导入文件上限为 3 MB。此文件可以在 D: 盘中预览或使用导出保存副本。', 'The virtual C: drive has a 3 MB per-file import limit. Preview this file on D: or export a copy.')); return null; }
       const target = await filePicker({ save: true, folder: data.mime.startsWith('image/') ? 'pictures' : data.mime.startsWith('audio/') ? 'music' : 'documents', name: node.name }); if (!target) return null;
-      const text = isTextFile(node), content = text ? decodeText(data.bytes).text : 'data:' + data.mime + ';base64,' + data.result.base64;
+      const text = fileKind(node) === 'ape' || isTextFile(node), content = text ? decodeText(data.bytes).text : 'data:' + data.mime + ';base64,' + data.result.base64;
       const copied = target.existingId ? fs.write(target.existingId, content, text ? 'text/plain' : data.mime) : fs.create(target.parent, target.name, content, text ? 'text/plain' : data.mime);
       notify(tr('复制文件', 'Copy File'), tr('已复制到 ', 'Copied to ') + fs.path(copied.id)); return copied;
     } catch (error) { if (error.code === 'cancelled' || error.message === 'cancelled') return null; if (error.code) messageBox(tr('手机存储', 'Phone Storage'), storageErrorText(error), { icon: 'warning' }); else handleError(error); return null; }
   }
   function openPhoneFile(node) {
     const mime=inferMime(node.name,node.mime); node=Object.assign({},node,{mime});
+    if (fileKind(node) === 'ape' || XP.ape?.handles(node.name)) {
+      return readPhoneFile(node).then(({bytes}) => {
+        const text = decodeText(bytes).text;
+        return fileKind(node) === 'ape' ? XP.ape.install(text) : XP.ape.view(node.name, text);
+      }).catch(handleError);
+    }
     if(!node._desktopPreview&&!mime.startsWith('image/')&&!mime.startsWith('audio/')&&!mime.startsWith('video/')&&!isTextFile(node))return messageBox(tr('打开方式','Open With'),node.name+'\\n'+mime,{icon:'file',buttons:[{label:tr('尝试桌面只读预览','Try Desktop Read-only Preview'),onClick:()=>openPhoneFile(Object.assign({},node,{_desktopPreview:true}))},{label:tr('复制到 C: 盘…','Copy to C: Drive…'),onClick:()=>copyPhoneToC(node)},{label:tr('取消','Cancel')}]});
     if(mime.startsWith('image/')&&XP.image?.open)return XP.image.open({source:'storage',session:node.phoneSession,entryId:node.phoneEntry.id,name:node.name,mime,size:node.phoneEntry.size});
     if(mime.startsWith('audio/')&&XP.music?.open)return XP.music.open({source:'storage',session:node.phoneSession,entryId:node.phoneEntry.id,name:node.name,mime,size:node.phoneEntry.size});
