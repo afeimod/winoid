@@ -1,5 +1,8 @@
 .ape-shop {height:100%;display:flex;flex-direction:column;min-height:0;background:var(--xp-face);color:#182230}
 .ape-tools {display:flex;align-items:center;gap:5px;padding:8px;flex-wrap:wrap}
+.ape-categories {padding-top:0;flex-wrap:nowrap;overflow-x:auto;flex-shrink:0}
+.ape-categories[hidden] {display:none}
+.ape-categories .xp-button {flex:none;white-space:nowrap}
 .ape-tools .xp-input {flex:1;min-width:96px;width:120px;height:25px}
 .ape-tools .xp-button {min-width:32px;height:25px}
 .ape-tools .xp-button[aria-pressed=true] {background:#d1e6ff;border-color:#2459a9;box-shadow:inset 1px 1px 3px #7496bd;color:#133679}
@@ -21,3 +24,9 @@
 .ape-grip {position:absolute;right:0;bottom:0;width:23px;height:23px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 55%,#637e96 56% 60%,#fff 61% 65%,#637e96 66% 70%,#fff 71% 75%,#637e96 76% 80%,transparent 81%)}
 #screen[data-theme=win12] .ape-shop {background:#eff3f8}
 #screen[data-theme=win12] .ape-list {border-color:#dce1e9}
+#screen[data-mode=dark] .ape-shop {background:#202429;color:#e7eef6}
+#screen[data-mode=dark] .ape-list {background:#292e34;border-color:#424b54}
+#screen[data-mode=dark] .ape-item {border-color:#424b54}
+#screen[data-mode=dark] .ape-item:hover {background:#333d46}
+#screen[data-mode=dark] .ape-item strong {color:#a2d6ff}
+#screen[data-mode=dark] .ape-shop :is(p,small,.app-status) {color:#d3dde7}

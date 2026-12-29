@@ -346,19 +346,25 @@ internal class AndroidFileStorage(
         val file = entry(selected, message)
         if (!file.isFile) throw Failure("is_directory")
         val maximum = integer(message, "maxBytes", MAX_READ_BYTES, 1, MAX_READ_BYTES)
-        if (file.length() > maximum) throw Failure("file_too_large")
+        val chunked = message.has("apeOffset") && file.extension.equals("ape", ignoreCase = true)
+        val offset = if (chunked) integer(message,"apeOffset",0,0,100 * 1024 * 1024) else 0
+        if (file.length() > (if (chunked) 100 * 1024 * 1024 else maximum)) throw Failure("file_too_large")
         val output = ByteArrayOutputStream()
         FileInputStream(selected.paths.checked(file)).use { input ->
+            if (chunked) input.channel.position(offset.toLong())
             val buffer = ByteArray(8192)
             while (true) {
                 checkActive(selected)
-                val count = input.read(buffer)
+                if (chunked && output.size() == maximum) break
+                val count = input.read(buffer, 0, if (chunked) minOf(buffer.size, maximum - output.size()) else buffer.size)
                 if (count < 0) break
                 if (output.size() + count > maximum) throw Failure("file_too_large")
                 output.write(buffer, 0, count)
             }
         }
         return JSONObject().put("session", selected.session).put("entry", json(selected, file)).put("encoding", "base64")
+            .put("totalBytes", file.length())
+            .put("parentId", register(selected.paths.checked(file.parentFile ?: throw Failure("path_denied"))))
             .put("base64", Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)).put("bytes", output.size())
     }
 

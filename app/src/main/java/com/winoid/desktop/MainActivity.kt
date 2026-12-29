@@ -260,7 +260,7 @@ class MainActivity : ComponentActivity() {
                 if (request.url.toString() == "$ORIGIN/assets/www/ape-runner.html") {
                     if (request.isForMainFrame) return blockedResponse()
                     response.responseHeaders = mapOf("Content-Security-Policy" to
-                        "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; frame-src about:; base-uri 'none'; form-action 'none'")
+                        "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' data:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; frame-src about:; base-uri 'none'; form-action 'none'")
                     return response
                 }
                 // Defense in depth: scripts must be bundled files; desktop styling uses inline CSS.

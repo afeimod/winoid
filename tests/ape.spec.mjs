@@ -1,19 +1,135 @@
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 
-const clock = await readFile('apeshop/winoid.clock.ape','utf8');
-const html = await readFile('apeshop/winoid.html.ape','utf8');
+const clock = await readFile('apeshop/widgets/winoid.clock.ape','utf8');
+const html = await readFile('apeshop/tools/winoid.html.ape','utf8');
 const icon = id => `.desktop-icon[data-id="ape-${id}"]`;
 const app = id => `[data-window-id="ape-${id}"] iframe`;
 const confirm = page => page.getByRole('dialog').getByRole('button',{name:'Install',exact:true}).click();
 test.beforeEach(async ({page}) => {
   await page.addInitScript(() => {
+    if (window !== top) return;
     localStorage.setItem('winoid.setting.welcomed','true');
     localStorage.setItem('winoid.setting.language','"en"');
   });
-  await page.route('https://raw.githubusercontent.com/**', route => route.abort());
+  await page.route(/^https:\/\//, route => route.abort());
   await page.goto('/');
   await expect(page.locator('[data-id="apeshop"]')).toBeVisible();
+});
+
+test('upgrading an APE v1 database preserves the installed app and its resources',async({page})=>{
+  await page.route('**/empty.html',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}));
+  await page.goto('/empty.html');
+  await page.evaluate(raw=>new Promise((resolve,reject)=>{
+    const drop=indexedDB.deleteDatabase('winoid.ape');
+    drop.onsuccess=()=>{
+      const old=indexedDB.open('winoid.ape',1);
+      old.onupgradeneeded=()=>old.result.createObjectStore('packages',{keyPath:'id'}).put(JSON.parse(raw));
+      old.onsuccess=()=>{old.result.close();resolve();};
+      old.onerror=()=>reject(old.error);
+    };
+  }),html);
+  await page.goto('/');
+  await page.locator(icon('winoid.html')).dblclick();
+  await expect(page.frameLocator(app('winoid.html')).frameLocator('iframe').locator('#modeBtn')).toHaveText('人机对战');
+});
+
+test('online-only PAL installs from Games and launches from the desktop',async({page},testInfo)=>{
+  test.setTimeout(120000);
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  const file='games/仙剑奇侠传.ape';
+  const bundled=await page.request.get('/apeshop/index.json');
+  expect((await bundled.json()).apps.map(a=>a.id)).not.toContain('winoid.pal');
+  expect((await page.request.get('/apeshop/'+file)).status()).toBe(404);
+  await page.route('https://raw.githubusercontent.com/afeimod/winoid/main/apeshop/**',async route=>{
+    const path=decodeURIComponent(new URL(route.request().url()).pathname.split('/apeshop/')[1]);
+    expect(['index.json',file]).toContain(path);
+    await route.fulfill({headers:{'access-control-allow-origin':'*'},path:'apeshop/'+path});
+  });
+  await page.evaluate(()=>{XP.launch('apeshop')});
+  const shop=page.locator('.ape-shop');
+  await shop.getByText('Games',{exact:true}).click();
+  await shop.locator('article').filter({hasText:'仙剑奇侠传'}).getByText('Install',{exact:true}).click();
+  await expect(page.getByRole('dialog')).toContainText('GitHub Raw',{timeout:45000});
+  await confirm(page);
+  await page.locator('[data-window-id="apeshop"] .win-min').click();
+  await page.locator(icon('winoid.pal')).dblclick();
+  const frame=page.frameLocator(app('winoid.pal'));
+  await expect(frame.locator('output')).toHaveText('',{timeout:15000});
+  const canvas=frame.locator('canvas');
+  await canvas.evaluate(c=>{
+    window.keys=[];
+    for(const type of ['keydown','keyup'])c.addEventListener(type,e=>keys.push(e.code+':'+type),true);
+  });
+  await frame.locator('#enter').click({delay:150});
+  const colors=()=>canvas.evaluate(c=>{
+    const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+    return new Set(new Uint32Array(data.buffer)).size;
+  });
+  await expect.poll(colors,{timeout:25000}).toBeGreaterThan(50);
+  expect(await canvas.evaluate(()=>keys)).toEqual(['Enter:keydown','Enter:keyup']);
+  await frame.locator('#full').click();
+  await expect(frame.locator('#full')).toHaveText('退出全屏');
+  await page.screenshot({path:testInfo.outputPath('pal-full.png')});
+  await canvas.evaluate(()=>{
+    FS.writeFile('/data/5.rpg',new Uint8Array([1,2,3]));
+    FS.syncfs(false,()=>{});
+  });
+  const readSave=()=>page.evaluate(()=>new Promise(resolve=>{
+    const req=indexedDB.open('winoid.ape');
+    req.onsuccess=()=>{
+      const get=req.result.transaction('saves').objectStore('saves').get('winoid.pal');
+      get.onsuccess=()=>{resolve(get.result?.['5.rpg']?.length||0);req.result.close();};
+    };
+  }));
+  await expect.poll(readSave).toBe(3);
+  await page.reload();
+  await page.locator(icon('winoid.pal')).dblclick();
+  await expect(frame.locator('output')).toHaveText('',{timeout:15000});
+  expect(await canvas.evaluate(()=>Array.from(FS.readFile('/data/5.rpg')))).toEqual([1,2,3]);
+  await page.evaluate(()=>{XP.launch('apeshop')});
+  await shop.getByText('Installed',{exact:true}).click();
+  await shop.getByText('Uninstall',{exact:true}).click();
+  await page.getByRole('dialog').getByText('Uninstall',{exact:true}).click();
+  await expect(page.locator(icon('winoid.pal'))).toHaveCount(0);
+  await expect.poll(readSave).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('API fallback checks integrity and retries a stale download via proxy',async({page})=>{
+  const catalog = JSON.parse(await readFile('apeshop/index.json','utf8'));
+  catalog.apps.find(item=>item.id==='winoid.clock').file='tools/时钟.ape';
+  const requests=[];
+  await page.route(/^https:\/\/(api.github.com|cdn.jsdelivr.net|gh-proxy.com)\//,async route=>{
+    const url=new URL(route.request().url());
+    requests.push(url.hostname);
+    const headers={'access-control-allow-origin':'*'};
+    if(!url.pathname.endsWith('index.json'))expect(url.pathname).toContain('/apeshop/tools/'+encodeURIComponent('时钟.ape'));
+    if(url.hostname==='api.github.com') {
+      expect(url.search).toBe('?ref=main');
+      expect(route.request().headers().accept).toBe('application/vnd.github.raw+json');
+      if(url.pathname.endsWith('index.json'))return route.fulfill({headers,json:catalog});
+      return route.fulfill({headers,body:clock+' '});
+    }
+    return route.fulfill({headers,body:url.hostname==='cdn.jsdelivr.net'?'<html>error</html>':clock});
+  });
+  await page.evaluate(()=>{XP.launch('apeshop')});
+  await expect(page.locator('.ape-shop .app-status')).toContainText('GitHub API');
+  await page.locator('.ape-item').first().getByText('Install',{exact:true}).click();
+  await expect(page.getByRole('dialog')).toContainText('gh-proxy.com');
+  expect(requests).toEqual(['api.github.com','api.github.com','cdn.jsdelivr.net','gh-proxy.com']);
+  await confirm(page);
+  await expect(page.locator(icon('winoid.clock'))).toBeVisible();
+});
+
+test('stale online clock does not replace the bundled clock',async({page})=>{
+  const catalog=JSON.parse(await readFile('apeshop/index.json','utf8'));
+  catalog.apps.find(item=>item.id==='winoid.clock').version='1.1.0';
+  await page.route('https://raw.githubusercontent.com/afeimod/winoid/main/apeshop/index.json',route=>route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:catalog}));
+  await page.evaluate(()=>{XP.launch('apeshop')});
+  await expect(page.locator('.ape-shop .app-status')).toContainText('GitHub Raw');
+  await expect(page.locator('.ape-item').filter({hasText:'桌面时钟'})).toContainText('v1.2.0');
 });
 
 test('offline shop installs clock, widget survives reload and uninstall',async({page})=>{
@@ -21,26 +137,54 @@ test('offline shop installs clock, widget survives reload and uninstall',async({
   const shop = page.locator('.ape-shop');
   await expect(shop.locator('.ape-item')).toHaveCount(2);
   await expect(shop.locator('.app-status')).toContainText('Offline');
+  await shop.getByText('Tools',{exact:true}).click();
+  await expect(shop.locator('.ape-item')).toHaveCount(1);
+  await expect(shop.locator('.ape-item')).toContainText('HTML');
+  await shop.getByText('Widgets',{exact:true}).click();
+  await expect(shop.locator('.ape-item')).toContainText('时钟');
   await shop.locator('article').first().getByText('Install',{exact:true}).click();
   await confirm(page);
   await page.locator('[data-window-id="apeshop"] .win-min').click();
   await page.locator(icon('winoid.clock')).dblclick();
   const frame=page.frameLocator(app('winoid.clock'));
-  await frame.locator('#theme').selectOption('mint');
-  await frame.locator('#style').selectOption('analog');
+  await frame.locator('#theme [value=mint]').click();
+  await frame.locator('#hourColor').click();
+  const picker=frame.locator('dialog');
+  await expect(picker).toBeVisible();
+  await picker.getByLabel('Hex color').fill('#aa1122');
+  await picker.getByText('OK',{exact:true}).click();
+  await expect(frame.locator('#hourColor')).toHaveValue('#aa1122');
+  await frame.locator('#minuteColor').click();
+  await picker.getByLabel('#0000ff').click();
+  await picker.getByText('Cancel').click();
+  await expect(frame.locator('#minuteColor')).toHaveValue('#124437');
+  await frame.locator('#style [value=analog]').click();
+  await frame.locator('#hourColor').fill('#ff0000');
+  await frame.locator('#minuteColor').fill('#00ff00');
+  await frame.locator('#secondColor').fill('#0000ff');
   await frame.locator('#enabled').check();
   const widget=page.locator('.ape-widget');
   await expect(widget).toBeVisible();
   await frame.locator('#width').fill('197');
   await frame.locator('#width').press('Tab');
   await expect(widget).toHaveCSS('width','197px');
-  await frame.locator('#opacity').press('ArrowLeft');
-  await expect(widget).toHaveCSS('opacity','0.99');
+  await frame.locator('#opacity').press('Home');
+  await expect(widget).toHaveCSS('opacity','1');
+  const canvas=page.frameLocator('.ape-widget iframe').locator('canvas');
+  await expect.poll(()=>canvas.evaluate(c=>{
+    const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+    return data.filter((a,i)=>i%4===3 && a===0).length/(c.width*c.height);
+  })).toBeGreaterThan(.8);
   await page.reload();
   await expect(widget).toHaveCSS('width','197px');
   await expect.poll(()=>page.frameLocator('.ape-widget iframe').locator('canvas').evaluate(c=>c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data[3])).toBe(255);
   await page.locator(icon('winoid.clock')).dblclick();
-  await expect(frame.locator('#theme')).toHaveValue('mint');
+  await expect(frame.locator('#theme [value=mint]')).toHaveAttribute('aria-pressed','true');
+  await expect(frame.locator('#opacity')).toHaveValue('0');
+  await expect(frame.locator('#minuteColor')).toHaveValue('#00ff00');
+  await expect(frame.locator('#secondColor')).toHaveValue('#0000ff');
+  await frame.locator('#style [value=digital]').click();
+  await expect(frame.locator('#hourColor')).toHaveValue('#aa1122');
   await page.evaluate(()=>{XP.launch('apeshop')});
   await shop.getByText('Installed',{exact:true}).click();
   await shop.getByText('Uninstall',{exact:true}).click();
@@ -48,6 +192,81 @@ test('offline shop installs clock, widget survives reload and uninstall',async({
   await expect(widget).toHaveCount(0);
   await expect(page.locator(icon('winoid.clock'))).toHaveCount(0);
   await expect(page.locator(app('winoid.clock'))).toHaveCount(0);
+});
+
+test.describe('touch APE controls',()=>{
+  test.use({hasTouch:true,viewport:{width:390,height:730}});
+  test('legacy HTML pickers stay inside the frame and Back dismisses the menu',async({page})=>{
+    const pkg={...JSON.parse(clock),id:'demo.controls',html:`<select onchange="document.querySelector('output').textContent=this.value"><option>A</option><option disabled>B</option><option>C</option></select><input type="color"><output></output>`};
+    await page.evaluate(raw=>{XP.ape.install(raw)},JSON.stringify(pkg));
+    await confirm(page);
+    await page.locator(icon(pkg.id)).dblclick();
+    const frame=page.frameLocator(app(pkg.id));
+    await frame.locator('select').tap();
+    await expect(frame.locator('dialog button').nth(1)).toBeDisabled();
+    await frame.locator('dialog button').nth(2).tap();
+    await expect(frame.locator('output')).toHaveText('C');
+    await frame.locator('input[type=color]').tap();
+    await frame.getByLabel('#ff0000').tap();
+    await expect(frame.getByLabel('Hex color')).toHaveValue('#ff0000');
+    await page.evaluate(()=>XP.handleBack());
+    await expect(frame.locator('dialog')).toHaveCount(0);
+    await expect(frame.locator('input[type=color]')).toHaveValue('#000000');
+  });
+});
+
+for (const theme of ['xp','win12']) test(`${theme} taskbar hides on overlap and maximize, restores on minimize and close`,async({page})=>{
+  await page.evaluate(theme=>{XP.saveSetting('theme',theme);XP.applySettings();XP.openWindow({id:'move',title:'Move',width:340,height:200,x:50,y:100});},theme);
+  const taskbar=page.locator('#taskbar'),win=page.locator('[data-window-id=move]');
+  if(theme==='win12')await expect(page.locator('#screen')).toHaveAttribute('data-theme','win12');
+  await expect(taskbar).toBeVisible();
+  const title=await win.locator('.xp-titlebar').boundingBox();
+  await page.mouse.move(title.x+40,title.y+10);await page.mouse.down();
+  await page.mouse.move(title.x+40,page.viewportSize().height-110,{steps:4});
+  await expect(taskbar).toBeHidden();
+  await page.mouse.move(title.x+40,title.y+10);await page.mouse.up();
+  await expect(taskbar).toBeVisible();
+  await win.locator('.win-max').click();await expect(taskbar).toBeHidden();
+  expect(await page.evaluate(()=>XP.getWindow('move').box.height===document.querySelector('#screen').clientHeight)).toBe(true);
+  await win.locator('.win-min').click();await expect(taskbar).toBeVisible();
+  await page.evaluate(()=>XP.getWindow('move').focus());await expect(taskbar).toBeHidden();
+  await win.locator('.win-close').click();await expect(taskbar).toBeVisible();
+});
+
+test('local 五子棋 fits, pinch does not play, full screen preserves the page',async({page})=>{
+  await page.setViewportSize({width:1040,height:620});
+  await page.evaluate(raw=>{XP.ape.install(raw)},html);await confirm(page);
+  await expect(page.locator(icon('winoid.html'))).toBeVisible();
+  await page.evaluate(source=>{XP.openFile(XP.fs.create('desktop','五子棋.html',source,'text/html'));},await readFile('五子棋.html','utf8'));
+  const viewer=page.frameLocator(app('winoid.html')),game=viewer.frameLocator('iframe');
+  const board=game.locator('#board'), turn=game.locator('#turnText');
+  await expect(board).toBeVisible();
+  async function fits(){
+    await expect.poll(()=>game.locator('.app').evaluate(el=>{
+      const r=el.getBoundingClientRect();return r.y>=-1&&r.bottom<=innerHeight+1&&r.left>=-1&&r.right<=innerWidth+1;
+    })).toBe(true);
+  }
+  await fits();
+  await game.locator('#modeBtn').click();
+  await expect(game.locator('#modeBtn')).toHaveText('双人对战');
+  const session=await page.context().newCDPSession(page);
+  const touch=(type,touchPoints)=>session.send('Input.dispatchTouchEvent',{type,touchPoints});
+  const before=await board.boundingBox(),x=before.x+before.width/2,y=before.y+before.height/2;
+  const points=d=>[{x:x-d,y,id:1},{x:x+d,y,id:2}];
+  const initial=await turn.textContent();
+  await touch('touchStart',points(25));await touch('touchMove',points(50));await touch('touchEnd',[]);
+  await expect.poll(async()=>(await board.boundingBox()).width).toBeGreaterThan(before.width*1.5);
+  await expect(turn).toHaveText(initial);
+  await viewer.locator('#fit').click();
+  await touch('touchStart',[{x,y,id:1}]);await touch('touchEnd',[]);
+  await expect(turn).not.toHaveText(initial);
+  const after=await turn.textContent();
+  await viewer.locator('#full').click();
+  await expect(page.locator('#taskbar')).toBeHidden();await expect(viewer.locator('header')).toBeHidden();
+  await fits();await expect(turn).toHaveText(after);
+  await viewer.locator('#leave').click();await expect(page.locator('#taskbar')).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await fits();await expect(turn).toHaveText(after);
 });
 
 test('Explorer import, HTML association and sandboxed source preview', async({page})=>{
@@ -58,16 +277,71 @@ test('Explorer import, HTML association and sandboxed source preview', async({pa
   await page.locator('.app-file-item').filter({hasText:'browser.APE'}).dblclick();
   await confirm(page);
   await expect(page.locator(icon('winoid.html'))).toBeVisible();
-  await page.evaluate(()=>{XP.openFile(XP.fs.create('desktop','hello.html','<h1>First</h1><script>document.body.textContent="unsafe"</script>','text/plain'))});
+  await page.evaluate(()=>{
+    const dir=XP.fs.mkdir('desktop','web').id, child=XP.fs.mkdir(dir,'assets').id;
+    XP.fs.create(child,'main.js',`try{parent.document.body.innerHTML=''}catch{document.querySelector('h1').textContent='First'}`);
+    XP.fs.create(child,'main.css','h1{color:rgb(20, 40, 60);background-image:url("../tile.svg")}');
+    XP.fs.create(dir,'tile.svg','<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"></svg>');
+    XP.fs.create('desktop','outside.js','document.body.textContent="outside"');
+    XP.openFile(XP.fs.create(dir,'hello.html','<link rel="stylesheet" href="assets/main.css"><h1></h1><script src="assets/main.js?v=1"></script><script src="../outside.js"></script><img src="tile.svg">','text/plain'));
+  });
   const viewer=page.frameLocator(app('winoid.html'));
   const preview=viewer.frameLocator('iframe');
   await expect(preview.locator('h1')).toHaveText('First');
+  await expect(preview.locator('h1')).toHaveCSS('color','rgb(20, 40, 60)');
+  await expect(preview.locator('h1')).toHaveCSS('background-image',/data:image\/svg/);
+  await expect(preview.locator('img')).toHaveJSProperty('naturalWidth',4);
   await viewer.locator('#source').click();
-  await viewer.locator('textarea').fill('<p>Second</p>');
+  await viewer.locator('textarea').fill('<body style="margin:0;display:grid;place-items:center;overflow:hidden"><p style="width:1250px">Second</p></body>');
   await viewer.locator('#show').click();
   await expect(preview.locator('p')).toHaveText('Second');
+  await expect.poll(()=>preview.locator('p').evaluate(p=>p.getBoundingClientRect().right<=innerWidth)).toBe(true);
   await page.evaluate(()=>{XP.openFile(XP.fs.create('desktop','next.htm','<h2>Next</h2>','text/html'))});
   await expect(preview.locator('h2')).toHaveText('Next');
+});
+
+test('phone storage installs and opens HTML under Android frame policy',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.route('**/ape-runner.html',async route=>{
+    const response = await route.fetch();
+    const policy = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' data:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; frame-src about:; base-uri 'none'; form-action 'none'";
+    await route.fulfill({response, headers:{...response.headers(),'content-security-policy':policy}});
+  });
+  await page.evaluate(base64=>{
+    XP.storage.list=async ({session,id})=>({session,entries:id==='root'?[{id:'js',name:'js',kind:'directory'}]:[{id:'main',name:'main.js',kind:'file'}]});
+    const binary=atob(base64)+' '.repeat(3*1024*1024);
+    window.offsets=[];
+    XP.storage.read=async ({session,id,apeOffset,maxBytes})=>{
+      if(id==='installer'){
+        offsets.push(apeOffset);
+        return {session,encoding:'base64',totalBytes:binary.length,base64:btoa(binary.slice(apeOffset,apeOffset+maxBytes))};
+      }
+      return {session,parentId:'root',encoding:'base64',base64:btoa(id==='page'?'<h1></h1><script src="js/main.js"></script>':'document.querySelector("h1").textContent="Phone"')};
+    };
+    XP.openPhoneStorageEntry('phone',{id:'installer',name:'demo.ape',kind:'file'});
+  },Buffer.from(html).toString('base64'));
+  await confirm(page);
+  expect(await page.evaluate(()=>offsets)).toEqual([0,1048576,2097152,3145728]);
+  await expect(page.locator(icon('winoid.html'))).toBeVisible();
+  await page.evaluate(()=>{XP.openPhoneStorageEntry('phone',{id:'page',name:'demo.htm',kind:'file'})});
+  const browser=page.frameLocator(app('winoid.html'));
+  await expect(browser.frameLocator('iframe').locator('h1')).toHaveText('Phone');
+});
+
+test('browser home uses the supplied game; folder import and Home work',async({page})=>{
+  await page.evaluate(raw=>{XP.ape.install(raw)},html);
+  await confirm(page);
+  await page.locator(icon('winoid.html')).dblclick();
+  const viewer=page.frameLocator(app('winoid.html')),game=viewer.frameLocator('iframe');
+  expect(JSON.parse(html).resources['五子棋.html']).toBe(await readFile('五子棋.html','utf8'));
+  await expect(game.locator('#modeBtn')).toHaveText('人机对战');
+  await game.locator('#modeBtn').click();
+  await expect(game.locator('#modeBtn')).toHaveText('双人对战');
+  await viewer.locator('#directory').setInputFiles('examples/ape/browser/gomoku');
+  await expect(viewer.locator('span')).toHaveText('index.html');
+  await expect(game.getByRole('status')).toContainText('第 1 手');
+  await viewer.locator('#home').click();
+  await expect(game.locator('#modeBtn')).toHaveText('人机对战');
 });
 
 test('GitHub listing, invalid packages, cancellation and custom JS isolation',async({page})=>{

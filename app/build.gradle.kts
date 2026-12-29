@@ -6,7 +6,10 @@ plugins {
 }
 
 val syncApeShop by tasks.registering(Sync::class) {
-    from(rootProject.file("apeshop")) { include("index.json", "*.ape") }
+    from(rootProject.file("apeshop")) {
+        include("bundled.json", "widgets/winoid.clock.ape", "tools/winoid.html.ape")
+        rename("bundled.json", "index.json")
+    }
     into(layout.buildDirectory.dir("ape-assets/www/apeshop"))
 }
 tasks.named("preBuild").configure { dependsOn(syncApeShop) }

@@ -343,7 +343,9 @@
       if (!list.children.length) list.append(el('p','w12-muted',t('没有匹配的应用','No matching apps')));
     }
     search.oninput = draw;
-    const observer = new MutationObserver(draw);
+    const observer = new MutationObserver(records => {
+      if (records.some(r => r.attributeName !== 'hidden' || r.target.matches('.xp-window'))) draw();
+    });
     const win = XP.openWindow({id,title:managerLabel,icon:'taskmgr',width:780,height:470,minWidth:460,minHeight:250,content:root,onClose:() => observer.disconnect()});
     observer.observe($('task-buttons'),{childList:true,subtree:true,attributes:true,attributeFilter:['title']});
     observer.observe($('windows'),{subtree:true,attributes:true,attributeFilter:['hidden']});

@@ -1,20 +1,179 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; frame-src about:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' data:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; frame-src about:; base-uri 'none'; form-action 'none'">
 <script>
+// Keep pickers inside the opaque frame. No form values travel over the desktop bridge.
+function installPickers(port, lang) {
+  const t = (zh,en) => lang==='en'?en:zh;
+  const selector='select,input[type=color],input[type=date],input[type=time],input[type=month],input[type=week],input[type=datetime-local]';
+  let active;
+  function node(tag,parent,text) {
+    const el=document.createElement(tag);
+    if(text!==undefined)el.textContent=text;
+    parent.append(el);
+    return el;
+  }
+  function button(parent,text,action) {
+    const el=node('button',parent,text);
+    el.type='button';el.onclick=action;
+    return el;
+  }
+  function close() {
+    if(!active)return;
+    const {host,dialog,source}=active;
+    active=null;
+    dialog.close();host.remove();
+    if(source.isConnected)source.focus({preventScroll:true});
+    port.postMessage({type:'picker',open:false});
+  }
+  function open(source) {
+    if(source.matches(':disabled')||source.readOnly||!source.isConnected||!document.body)return;
+    close();
+    const host=node('div',document.body), root=host.attachShadow({mode:'open'});
+    node('style',root,`
+      :host{all:initial}*{box-sizing:border-box}
+      dialog{padding:12px;width:min(310px,calc(100vw - 16px));max-width:none;max-height:calc(100vh - 16px);overflow:auto;overscroll-behavior:contain;border:1px solid #849ab7;border-radius:6px;box-shadow:0 5px 18px #18263942;color:#1a3454;background:#fff;font:14px Arial,'Microsoft YaHei',sans-serif}
+      dialog::backdrop{background:#122e501c}dialog.list::backdrop{background:transparent}
+      button,input{font:inherit;color:inherit;border:1px solid #a4b5c9;background:white;border-radius:3px;min-width:0;min-height:32px;padding:4px 9px}
+      button{cursor:pointer}button:hover{background:#eaf3ff}button:disabled{opacity:.45;cursor:default}
+      :focus-visible{outline:2px solid #145faa;outline-offset:-2px}
+      dialog.list{position:fixed;margin:0;inset:auto;padding:3px;border-radius:2px}
+      .list button{display:block;border:none;width:100%;text-align:left;overflow-wrap:anywhere}
+      .list button[aria-selected=true],footer button:first-child{background:#2365b8;color:white}
+      .list small{display:block;padding:5px;color:#526d89}
+      section{display:grid;grid-template-columns:repeat(8,1fr);gap:5px;margin:10px 0}
+      section button{padding:0;min-height:26px;border:1px solid #0002}
+      label,footer{display:flex;gap:8px;align-items:center;margin-top:8px}
+      label input{flex:1;width:100%}input[type=range]{accent-color:#2365b8;margin:0;padding:0;min-height:24px}
+      output{width:28px;text-align:right}i{height:32px;width:46px;border:1px solid #a4b5c9;border-radius:3px}
+      footer{justify-content:flex-end;margin-top:12px}footer button{min-width:70px}
+      p{color:#a12925;margin:6px 0 0}p:empty{display:none}
+    `);
+    const dialog=node('dialog',root);
+    active={host,dialog,source};
+    function change() {
+      for(const type of ['input','change'])source.dispatchEvent(new Event(type,{bubbles:true}));
+    }
+    dialog.oncancel=e=>{e.preventDefault();close();};
+    dialog.onclick=e=>{
+      const r=dialog.getBoundingClientRect();
+      if(e.target===dialog&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))close();
+    };
+    if(source.tagName==='SELECT') {
+      dialog.className='list';dialog.setAttribute('role','listbox');
+      if(source.multiple)dialog.setAttribute('aria-multiselectable','true');
+      let group;
+      const choices=[];
+      for(const option of source.options) {
+        if(option.hidden||option.parentElement.hidden)continue;
+        if(group!==option.parentElement){
+          group=option.parentElement;
+          if(group.tagName==='OPTGROUP')node('small',dialog,group.label);
+        }
+        const item=button(dialog,option.label,()=>{
+          if(!source.isConnected||!source.contains(option)||source.matches(':disabled')||option.matches(':disabled'))return close();
+          const old=option.selected;
+          option.selected=source.multiple?!old:true;
+          item.setAttribute('aria-selected',String(option.selected));
+          if(!source.multiple)close();
+          if(old!==option.selected)change();
+        });
+        item.setAttribute('role','option');item.setAttribute('aria-selected',String(option.selected));
+        item.disabled=option.matches(':disabled');
+        if(!item.disabled)choices.push(item);
+      }
+      if(!choices.length)button(dialog,t('关闭','Close'),close);
+      dialog.onkeydown=e=>{
+        const i=choices.indexOf(root.activeElement);
+        const pos={ArrowUp:i-1,ArrowDown:i+1,Home:0,End:choices.length-1}[e.key];
+        if(typeof pos==='number'){e.preventDefault();choices[Math.max(0,Math.min(pos,choices.length-1))]?.focus();}
+      };
+      const r=source.getBoundingClientRect();
+      const width=Math.min(innerWidth-12,Math.max(145,r.width));
+      dialog.style.width=width+'px';dialog.style.left=Math.max(6,Math.min(r.left,innerWidth-width-6))+'px';
+      dialog.style.maxHeight=Math.min(260,Math.max(90,r.top-8,innerHeight-r.bottom-8),innerHeight-12)+'px';
+      dialog.showModal();
+      const h=dialog.offsetHeight;
+      dialog.style.top=Math.max(6,Math.min(innerHeight-h-6,r.bottom+h+6<=innerHeight?r.bottom+2:r.top-h-2))+'px';
+      (choices.find(b=>b.getAttribute('aria-selected')==='true')||choices[0])?.focus();
+    } else {
+      const color=source.type==='color';
+      node('strong',dialog,color?t('选择颜色','Choose color'):t('日期和时间','Date and time'));
+      const row=node('label',dialog),field=node('input',row);
+      field.type='text';field.value=source.value;field.autocomplete='off';
+      if(color){
+        const preview=node('i',row),swatches=node('section',dialog), sliders=[];
+        field.maxLength=7;field.setAttribute('aria-label',t('十六进制颜色','Hex color'));
+        function paint(value){
+          if(!/^#[a-f\d]{6}$/i.test(value))return;
+          field.value=value;preview.style.background=value;
+          sliders.forEach((input,i)=>{
+            input.value=parseInt(value.slice(i*2+1,i*2+3),16);
+            input.nextElementSibling.value=input.value;
+          });
+        }
+        for(const value of ['#ffffff','#dce6f0','#7e8999','#162539','#000000','#ff0000','#00ff00','#0000ff','#ff765a','#ffc248','#ffe780','#66de88','#57e7ca','#549cff','#b398ff','#ff8dc4']){
+          const swatch=button(swatches,'',()=>paint(value));
+          swatch.style.background=value;swatch.setAttribute('aria-label',value);
+        }
+        for(const name of ['R','G','B']){
+          const line=node('label',dialog,name),input=node('input',line);
+          input.type='range';input.max=255;sliders.push(input);node('output',line);
+          input.oninput=()=>paint('#'+sliders.map(s=>(+s.value).toString(16).padStart(2,'0')).join(''));
+        }
+        field.oninput=()=>paint(field.value);paint(field.value);
+      }else{
+        field.placeholder={date:'YYYY-MM-DD',time:'HH:MM',week:'YYYY-W01',month:'YYYY-MM','datetime-local':'YYYY-MM-DDTHH:MM'}[source.type];
+        field.setAttribute('aria-label',field.placeholder);
+      }
+      const error=node('p',dialog),actions=node('footer',dialog);
+      function apply(){
+        const probe=source.cloneNode(),value=field.value.trim();probe.value=value;
+        if((color&&!/^#[a-f\d]{6}$/i.test(value))||(value&&!probe.value)||!probe.validity.valid){
+          error.textContent=t('请输入有效值','Enter a valid value')+' · '+(color?'#RRGGBB':field.placeholder);return;
+        }
+        close();
+        if(source.isConnected&&!source.matches(':disabled')&&!source.readOnly&&source.value!==probe.value){source.value=probe.value;change();}
+      }
+      button(actions,t('确定','OK'),apply).autofocus=true;
+      button(actions,t('取消','Cancel'),close);
+      field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();apply();}};
+      dialog.showModal();
+    }
+    port.postMessage({type:'picker',open:true});
+  }
+  function intercept(event){
+    const source=event.target.closest?.(selector);
+    if(!source)return;
+    if(event.type==='keydown'&&!['Enter',' ','ArrowDown','ArrowUp','F4'].includes(event.key))return;
+    event.preventDefault();
+    if(event.type!=='mousedown')open(source);
+  }
+  for(const type of ['mousedown','click','keydown'])document.addEventListener(type,intercept,true);
+  for(const proto of [HTMLInputElement.prototype,HTMLSelectElement.prototype]){
+    const native=proto.showPicker;
+    if(native)proto.showPicker=function(){return this.matches(selector)?open(this):native.call(this);};
+  }
+  port.addEventListener('message',event=>{if(event.data?.dismissPicker)close();});
+}
 // Never execute a package in a top-level or same-origin document.
 if (parent !== window && self.origin === 'null') addEventListener('message', event => {
   if (event.source !== parent || !event.ports[0]) return;
   const port = event.ports[0], {html, ...initial} = event.data;
   window.ape = Object.assign(initial, {
+    explore: () => port.postMessage({type:'explore'}),
+    setFullscreen: enabled => port.postMessage({type:'fullscreen',enabled:!!enabled}),
     save: state => port.postMessage({type:'save', state:JSON.stringify(state)}),
+    saveGame: saves => port.postMessage({type:'saveGame',saves}),
     setWidget: options => port.postMessage({type:'widget', options})
   });
   port.onmessage = ({data}) => {
+    if (data.dismissPicker) return;
     Object.assign(window.ape, data);
     dispatchEvent(new CustomEvent('apechange', {detail:data}));
   };
   document.open();
+  if(!initial.widget)installPickers(port,initial.lang);
   document.write(html);
   document.close();
   addEventListener('pointerdown', () => port.postMessage({type:'focus'}), true);

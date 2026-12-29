@@ -223,6 +223,7 @@
     picker.addEventListener('change', async () => {
       const files = Array.from(picker.files || []); let imported = 0;
       for (const file of files) {
+        if (file.size > 3 * 1024 * 1024 && /\.ape$/i.test(file.name)) { await XP.ape.installFile(file); continue; }
         if (file.size > 3 * 1024 * 1024) { handleError(new Error(file.name + '\n' + tr('文件超过 3 MB 的虚拟文件导入上限。音频可以在音乐播放器直接打开。', 'This exceeds the 3 MB virtual file import limit. Audio can be opened directly in Music Player.'))); continue; }
         const mediaMime = inferMime(file.name, file.type), textFile = /\.ape$/i.test(file.name) || isTextFile({ name: file.name, mime: mediaMime });
         if (!textFile && !/^(image|audio|video)\//.test(mediaMime)) { handleError(new Error(file.name + '\n' + tr('支持文本、图像、音频和视频文件。不能运行 EXE 程序。', 'Text, image, audio, and video files are supported. EXE programs cannot run.'))); continue; }
@@ -283,7 +284,7 @@
     if (!node) return; if (XP.shortcuts?.read(node)) return XP.openFile(node); if (node.type === 'folder') return explorer(node.id);
     node = Object.assign({},node,{mime:inferMime(node.name,node.mime)});
     if (fileKind(node) === 'ape') return XP.ape.install(fs.read(node.id));
-    if (XP.ape?.handles(node.name)) return XP.ape.view(node.name, fs.read(node.id));
+    if (XP.ape?.handles(node.name)) return XP.ape.view(node.name, fs.read(node.id), {root:node.parent});
     if (/\.exe$/i.test(node.name)) { messageBox(tr('无法运行程序', 'Cannot Run Program'), tr('本环境是 Android XP 本地体验，不能运行 Windows 原版 EXE 程序。', 'This is the Android XP local experience and cannot run original Windows EXE programs.'), { icon: 'warning' }); return; }
     if(XP.wordpad&&(node.mime==='text/html'||/\.html?$/i.test(node.name)))return XP.launch('wordpad',{fileId:node.id});
     if (node.mime.startsWith('image/')) return XP.image?.open ? XP.image.open({fileId:node.id,name:node.name,mime:node.mime}) : pictureViewer(node);
@@ -375,11 +376,26 @@
     phoneDevice.locations.set(key, { entry, parent, path: (previous ? previous.path.replace(/\\?$/, '\\') : 'D:\\') + entry.name + '\\', session: phoneDevice.session }); return key;
   }
   async function readPhoneFile(node) {
-    const result = await storageCall('read', { session: node.phoneSession, id: node.phoneEntry.id, maxBytes: 16777216 });
+    const maxBytes = 16777216;
+    const result = await storageCall('read', { session: node.phoneSession, id: node.phoneEntry.id, maxBytes });
     if (!result || result.session !== node.phoneSession || result.encoding !== 'base64' || typeof result.base64 !== 'string') { const error = new Error('stale_session'); error.code = 'stale_session'; throw error; }
     const binary = atob(result.base64), bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     const mime = result.entry?.mime || node.mime || 'application/octet-stream';
     return { result, bytes, mime, blob: new Blob([bytes], { type: mime }) };
+  }
+  async function installPhoneApe(node) {
+    const chunks=[];
+    let offset=0,total;
+    do {
+      const part=await storageCall('read',{session:node.phoneSession,id:node.phoneEntry.id,apeOffset:offset,maxBytes:1024*1024});
+      if(part?.session!==node.phoneSession || part.encoding!=='base64')throw Error('stale_session');
+      const chunk=Uint8Array.from(atob(part.base64),c=>c.charCodeAt(0));
+      total??=part.totalBytes??chunk.length;
+      offset+=chunk.length;
+      if(!chunk.length||total>XP.ape.limit||offset>total||total!==(part.totalBytes??total))throw Error('Invalid APE file');
+      chunks.push(chunk);
+    }while(offset<total);
+    await XP.ape.installFile(new Blob(chunks));
   }
   function isTextFile(node) { const mime=inferMime(node?.name,node?.mime); return mime.startsWith('text/') || ['application/json','application/xml','application/xhtml+xml','application/javascript','application/x-javascript','application/x-python'].includes(mime); }
   function decodeText(bytes) { const encoding = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' : bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : 'utf-8'; return { text: new TextDecoder(encoding).decode(bytes), encoding: encoding.toUpperCase() }; }
@@ -395,10 +411,11 @@
   }
   function openPhoneFile(node) {
     const mime=inferMime(node.name,node.mime); node=Object.assign({},node,{mime});
-    if (fileKind(node) === 'ape' || XP.ape?.handles(node.name)) {
-      return readPhoneFile(node).then(({bytes}) => {
+    if (fileKind(node) === 'ape') return installPhoneApe(node).catch(handleError);
+    if (XP.ape?.handles(node.name)) {
+      return readPhoneFile(node).then(({bytes,result}) => {
         const text = decodeText(bytes).text;
-        return fileKind(node) === 'ape' ? XP.ape.install(text) : XP.ape.view(node.name, text);
+        return XP.ape.view(node.name, text, {session:node.phoneSession,root:result.parentId || node.phoneEntry.parentId});
       }).catch(handleError);
     }
     if(!node._desktopPreview&&!mime.startsWith('image/')&&!mime.startsWith('audio/')&&!mime.startsWith('video/')&&!isTextFile(node))return messageBox(tr('打开方式','Open With'),node.name+'\\n'+mime,{icon:'file',buttons:[{label:tr('尝试桌面只读预览','Try Desktop Read-only Preview'),onClick:()=>openPhoneFile(Object.assign({},node,{_desktopPreview:true}))},{label:tr('复制到 C: 盘…','Copy to C: Drive…'),onClick:()=>copyPhoneToC(node)},{label:tr('取消','Cancel')}]});

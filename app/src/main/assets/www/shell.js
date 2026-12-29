@@ -26,6 +26,29 @@
   const iconPositionKey = () => screen.dataset.theme === 'win12' ? 'win12IconPositions' : 'iconPositions';
   const bounds = () => ({ width: screen.clientWidth, height: screen.clientHeight - (screen.dataset.theme === "win12" ? 46 : 30) });
   const fullscreenBounds = () => ({ width: screen.clientWidth, height: screen.clientHeight });
+  const taskbar = $('#taskbar'), edge = element('div','taskbar-edge');
+  taskbar.after(edge);
+  let hideTimer;
+  // Compare against the normal work area even while hidden, so visibility cannot oscillate.
+  function syncTaskbar(){
+    const area=bounds();
+    const covered=[...windows.values()].some(w=>!w.minimized && !w.el.hidden &&
+      (w.maximized || w.desktopFullscreen || (w.box.y+w.box.height>area.height+.5 && w.box.y<screen.clientHeight)));
+    screen.classList.toggle('taskbar-covered',covered);
+    if(!covered || fullscreenWindow)screen.classList.remove('taskbar-peek');
+  }
+  function hidePeek(){
+    clearTimeout(hideTimer);
+    hideTimer=setTimeout(()=>{
+      if(!startMenu.hidden||!trayPopup.hidden||!contextMenu.hidden)return hidePeek();
+      screen.classList.remove('taskbar-peek');
+    },1800);
+  }
+  function revealTaskbar(){screen.classList.add('taskbar-peek');hidePeek();}
+  edge.addEventListener('pointerenter',revealTaskbar);
+  edge.addEventListener('pointerdown',revealTaskbar);
+  taskbar.addEventListener('pointermove',()=>{if(screen.classList.contains('taskbar-peek'))hidePeek();});
+  taskbar.addEventListener('pointerdown',()=>{if(screen.classList.contains('taskbar-peek'))hidePeek();});
   const clamp = (v, min, max) => Math.max(min, Math.min(v, max));
   const titleText = key => ({min:t('最小化','Minimize'),max:t('最大化 / 还原','Maximize / Restore'),close:t('关闭','Close')}[key]);
 
@@ -39,6 +62,7 @@
     if (XP.win12?.active) win.task.scrollIntoView({block:'nearest',inline:'nearest'});
     if (win.minimized) { win.minimized = false; win.el.hidden = false; }
     activeId = win.id;
+    syncTaskbar();
     win.el.style.zIndex = ++zIndex;
     windows.forEach(item => { const active = item.id === activeId; item.el.classList.toggle('inactive', !active); item.task.classList.toggle('active', active); item.task.setAttribute('aria-selected', String(active)); });
   }
@@ -48,6 +72,7 @@
   }
   function setGeometry(win, box) {
     Object.assign(win.box, box);
+    syncTaskbar();
     Object.assign(win.el.style, { left: `${win.box.x}px`, top: `${win.box.y}px`, width: `${win.box.width}px`, height: `${win.box.height}px` });
     win.options.onResize?.(win.body.clientWidth, win.body.clientHeight);
   }
@@ -77,7 +102,8 @@
     return { x: clamp(side.includes('w') ? right - width : base.x, 0, Math.max(0, area.width - width)),
       y: clamp(side.includes('n') ? bottom - height : base.y, 0, Math.max(0, area.height - height)), width, height };
   }
-  function maximizedBox(win, area = bounds()) {
+  function maximizedBox(win) {
+    const area=fullscreenBounds();
     const full = { x: 0, y: 0, width: area.width, height: area.height };
     const box = aspectBox(win, full, full, '', 0, 0, area);
     return { ...box, x: (area.width - box.width) / 2, y: 0 };
@@ -113,8 +139,8 @@
       win.fullscreenRestore = null;
       win.maximized = saved?.maximized === true;
       win.el.classList.toggle('maximized', win.maximized);
-      const area = bounds();
-      if (win.maximized) setGeometry(win, maximizedBox(win, area));
+      const area = fullscreenBounds();
+      if (win.maximized) setGeometry(win, maximizedBox(win));
       else {
         const box = saved?.box || win.box;
         const width = Math.min(box.width, area.width), height = Math.min(box.height, area.height);
@@ -176,10 +202,10 @@
         if(!win.desktopFullscreen)setGeometry(win,win.maximized?maximizedBox(win):aspectBox(win,candidate,candidate));
         return ratio;
       },
-      minimize(){if(options.modal)return;if(win.desktopFullscreen)setDesktopFullscreen(win,false);win.minimized=true;el.hidden=true;task.classList.remove('active');if(activeId===id){activeId=null;pickNextWindow();}},
+      minimize(){if(options.modal)return;if(win.desktopFullscreen)setDesktopFullscreen(win,false);win.minimized=true;el.hidden=true;task.classList.remove('active');if(activeId===id){activeId=null;pickNextWindow();}syncTaskbar();},
       setDesktopFullscreen(value, options){return setDesktopFullscreen(win,value,options);},
       maximize(){if(options.resizable===false||options.modal||win.desktopFullscreen)return;win.maximized=!win.maximized;el.classList.toggle('maximized',win.maximized);if(win.maximized){win.restoreBox={...win.box};setGeometry(win,maximizedBox(win));}else setGeometry(win,aspectBox(win,win.restoreBox,win.restoreBox));focusWindow(win);},
-      close(force=false){if(!windows.has(id))return true;if(!force&&options.onClose?.()===false)return false;if(win.desktopFullscreen)setDesktopFullscreen(win,false);el.remove();task.remove();windows.delete(id);modalStack=modalStack.filter(v=>v!==id);if(activeId===id){activeId=null;pickNextWindow();}document.dispatchEvent(new CustomEvent('xp:windowclosed',{detail:{id}}));return true;}
+      close(force=false){if(!windows.has(id))return true;if(!force&&options.onClose?.()===false)return false;if(win.desktopFullscreen)setDesktopFullscreen(win,false);el.remove();task.remove();windows.delete(id);modalStack=modalStack.filter(v=>v!==id);if(activeId===id){activeId=null;pickNextWindow();}syncTaskbar();document.dispatchEvent(new CustomEvent('xp:windowclosed',{detail:{id}}));return true;}
     };
     windows.set(id,win);windowLayer.append(el);setGeometry(win,box);
     if(Number(options.contentAspect)>0)win.setContentAspect(options.contentAspect);
@@ -248,7 +274,7 @@
       if(previous)resizeMenuWindow(p.x-previous.x,p.y-previous.y);return;
     }
     if(event.pointerType==='mouse'&&event.buttons===0){finishDesktopDrag(false);return;}
-    const p=localPoint(event),dx=p.x-drag.start.x,dy=p.y-drag.start.y,a=bounds();
+    const p=localPoint(event),dx=p.x-drag.start.x,dy=p.y-drag.start.y,a=drag.type==='window'||drag.type==='resize'?fullscreenBounds():bounds();
     if(drag.type==='window'){setGeometry(drag.win,{x:clamp(drag.box.x+dx,-drag.box.width+80,a.width-80),y:clamp(drag.box.y+dy,0,a.height-30)});}
     else if(drag.type==='resize'){
       const b={...drag.box},s=drag.side,w=drag.win,minW=Math.min(w.options.minWidth||240,a.width),minH=Math.min(w.options.minHeight||150,a.height);
@@ -423,7 +449,7 @@
     desktopScale=fit*displayPercent('uiScale',100,75,150)/100;
     document.documentElement.style.setProperty('--xp-font-scale',String(displayPercent('desktopTextScale',100,85,140)/100));
     screen.style.width=Math.ceil(innerWidth/desktopScale)+'px';screen.style.height=Math.ceil(innerHeight/desktopScale)+'px';screen.style.transform=`scale(${desktopScale})`;screen.style.setProperty('--desktop-scale',String(desktopScale));
-    const a=bounds(),f=fullscreenBounds();windows.forEach(w=>{if(w.desktopFullscreen)setGeometry(w,{x:0,y:0,width:f.width,height:f.height});else if(w.maximized)setGeometry(w,maximizedBox(w,a));else{const width=Math.min(w.box.width,a.width),height=Math.min(w.box.height,a.height),box={x:clamp(w.box.x,0,Math.max(0,a.width-width)),y:clamp(w.box.y,0,Math.max(0,a.height-height)),width,height};setGeometry(w,aspectBox(w,box,box));}});
+    const a=bounds(),f=fullscreenBounds();windows.forEach(w=>{if(w.desktopFullscreen)setGeometry(w,{x:0,y:0,width:f.width,height:f.height});else if(w.maximized)setGeometry(w,maximizedBox(w));else{const width=Math.min(w.box.width,a.width),height=Math.min(w.box.height,a.height),box={x:clamp(w.box.x,0,Math.max(0,a.width-width)),y:clamp(w.box.y,0,Math.max(0,a.height-height)),width,height};setGeometry(w,aspectBox(w,box,box));}});
     cursor.x=clamp(cursor.x,0,a.width);cursor.y=clamp(cursor.y,0,a.height);renderCursor();renderDesktop();
     hideContextMenu();closeStartMenu();trayPopup.hidden=true;syncAppearance();
     window.dispatchEvent(new CustomEvent('xp:displaychange',{detail:{scale:desktopScale,width:a.width,height:a.height}}));
@@ -611,7 +637,7 @@
     }
     const p=points.find(p=>p.identifier===state.id);if(!p){clearTrackpad();return;}const dx=p.clientX-state.lx,dy=p.clientY-state.ly;
     if(!state.moved&&Math.hypot(p.clientX-state.sx,p.clientY-state.sy)>MOVE_SLOP){state.moved=true;clearTimeout(state.hold);if(state.holdReady||isLyricsTouchTarget(state.holdTarget)||Date.now()-state.time>=HOLD_DELAY)beginTrackpadDrag(state);}
-    const speed=clamp(Number(getSetting('pointerSpeed',1.25))||1.25,.3,4)/desktopScale;const a=bounds();cursor.x=clamp(cursor.x+dx*speed,0,a.width-2);cursor.y=clamp(cursor.y+dy*speed,0,a.height+28);state.lx=p.clientX;state.ly=p.clientY;renderCursor();if(state.held&&state.dragRoute==='lyrics')XP.music?.moveTrackpadLyricsDragTo?.(cursor.x*desktopScale,cursor.y*desktopScale);else dispatchMouse('pointermove',0,state.held?state.dragTarget:undefined,state.held?1:0,state.held?state.dragRoute:undefined,state.gestureId);
+    const speed=clamp(Number(getSetting('pointerSpeed',1.25))||1.25,.3,4)/desktopScale;const a=fullscreenBounds();cursor.x=clamp(cursor.x+dx*speed,0,a.width-2);cursor.y=clamp(cursor.y+dy*speed,0,a.height-2);state.lx=p.clientX;state.ly=p.clientY;renderCursor();if(state.held&&state.dragRoute==='lyrics')XP.music?.moveTrackpadLyricsDragTo?.(cursor.x*desktopScale,cursor.y*desktopScale);else dispatchMouse('pointermove',0,state.held?state.dragTarget:undefined,state.held?1:0,state.held?state.dragRoute:undefined,state.gestureId);
   },{passive:false});
   screen.addEventListener('touchend',event=>{
     if(getSetting('inputMode','direct')!=='trackpad'||!touchState)return;event.preventDefault();const state=touchState;clearTimeout(state.hold);
@@ -725,7 +751,7 @@
     if(payload.action==='pointer'){
       if(payload.fallback)lastTap=null;
       XP.overlayCursorActive=true;$('#virtual-cursor').hidden=!getSetting('mouseCursorEnabled',true);
-      const a=bounds();cursor.x=clamp(Number(payload.x)/desktopScale||0,0,a.width-1);cursor.y=clamp(Number(payload.y)/desktopScale||0,0,a.height+29);renderCursor();
+      const a=fullscreenBounds();cursor.x=clamp(Number(payload.x)/desktopScale||0,0,a.width-1);cursor.y=clamp(Number(payload.y)/desktopScale||0,0,a.height-1);renderCursor();
       const type=payload.type,button=Number(payload.button)||0;
       if(drag?.menuSizing){
         if(type==='move')updateDrag({clientX:cursor.x*desktopScale,clientY:cursor.y*desktopScale,pointerId:999,pointerType:'mouse',buttons:0});

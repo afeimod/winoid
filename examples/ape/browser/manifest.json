@@ -1,6 +1,7 @@
 {
   "id": "winoid.html",
   "name": "HTML 浏览器",
-  "version": "1.0.0",
-  "description": "直接打开本地 HTML 文件，切换源码与网页预览。支持粘贴代码、修改并刷新预览。"
+  "version": "1.3.0",
+  "category": "tools",
+  "description": "浏览本地 HTML 项目，支持子目录资源、双指缩放、全屏和源码预览。首页五子棋支持人机对战和双人对战。"
 }

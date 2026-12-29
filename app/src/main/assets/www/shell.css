@@ -23,6 +23,10 @@
 /* App fullscreen occupies the full XP desktop surface; maximize remains windowed. */
 #screen.desktop-fullscreen #desktop,#screen.desktop-fullscreen #windows{bottom:0}
 #screen.desktop-fullscreen #taskbar{display:none}
+#screen.taskbar-covered #windows{bottom:0}
+#screen.taskbar-covered:not(.taskbar-peek) #taskbar{display:none}
+.taskbar-edge{display:none;position:absolute;bottom:0;left:0;right:0;height:5px;z-index:9999;touch-action:none}
+#screen.taskbar-covered:not(.taskbar-peek):not(.desktop-fullscreen) .taskbar-edge{display:block}
 .xp-window.desktop-fullscreen{border:0;border-radius:0;box-shadow:none;min-width:0}
 .xp-window.desktop-fullscreen>.xp-titlebar{display:none}
 .xp-window.desktop-fullscreen .resize-handle,.xp-window.desktop-fullscreen .resize-grip{display:none!important}

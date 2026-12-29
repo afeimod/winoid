@@ -123,7 +123,10 @@ test('Touch, English, scaling and taskbar overflow keep Start and window control
     await page.setViewportSize({width:800,height:360});
     await page.tap('#w12-files'); await page.tap('[data-window-id=explorer] .win-max');
     const bounds = await page.locator('[data-window-id=explorer]').boundingBox();
-    expect(bounds.y+bounds.height).toBeLessThan((await page.locator('#taskbar').boundingBox()).y);
+    await expect(page.locator('#taskbar')).toBeHidden();
+    expect(Math.abs(bounds.y+bounds.height-page.viewportSize().height)).toBeLessThan(2);
+    await page.tap('[data-window-id=explorer] .win-max');
+    await expect(page.locator('#taskbar')).toBeVisible();
     expect(errors).toEqual([]);
   } finally { await page.close(); }
 });

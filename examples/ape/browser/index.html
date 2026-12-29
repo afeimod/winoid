@@ -9,40 +9,228 @@ button,span{background:white;border:1px solid #bcc9d8;border-radius:4px;padding:
 button{cursor:pointer}button:hover{border-color:#206ac5}button[aria-pressed=true]{background:#1762af;border-color:#1762af;color:white}
 span{flex:1;min-width:85px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:#415773}
 iframe,textarea{flex:1;min-height:0;border:0;width:100%;background:white}textarea{padding:16px;resize:none;font:14px/1.6 monospace;color:#133356;outline:0}
-footer{padding:5px 10px;font-size:12px}
+footer{padding:5px 10px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#viewport{flex:1;min-height:0;position:relative;overflow:hidden;background:#18202a}
+iframe{position:absolute;inset:0;transform-origin:0 0;height:100%}
+#fit{min-width:64px}header{gap:4px;padding:5px}button{padding:6px 8px}
+body.full header,body.full footer,body:not(.full) #leave{display:none}
+#leave{position:fixed;right:8px;top:8px;z-index:2;color:white;background:#122337bd;border-color:#ffffff70}
 </style>
 <header>
   <button id="open">打开文件</button><input type="file" accept="text/html,.htm,.html" hidden>
-  <span>欢迎页</span>
+  <button id="folder">打开项目</button><input id="directory" type="file" webkitdirectory multiple hidden>
+  <button id="home">五子棋</button><span></span>
   <button id="source">源码</button><button id="show">预览</button>
+  <button id="fit" title="适应窗口">适应</button><button id="full">全屏</button>
 </header>
 <textarea aria-label="HTML 源码" spellcheck="false" hidden></textarea>
-<iframe sandbox="" title="网页预览" referrerpolicy="no-referrer"></iframe>
-<footer>本地预览 · 脚本已禁用</footer>
+<div id="viewport"><iframe sandbox="allow-scripts" title="网页预览" referrerpolicy="no-referrer"></iframe></div>
+<button id="leave" title="退出全屏" aria-label="退出全屏">退出全屏</button>
+<footer></footer>
 <script>
 const $=selector=>document.querySelector(selector);
 const editor=$('textarea'), frame=$('iframe'), picker=$('input');
-const home={name:'欢迎页',html:`<!doctype html>
-<meta charset="utf-8">
-<style>
-body{font:16px/1.7 Arial,sans-serif;color:#18354e;padding:8%}
-h1{font-size:28px}strong{color:#08776d}
-</style>
-<strong>&lt;html&gt;</strong>
-<h1>你好，Winoid</h1>
-<p>这是一个本地 HTML 页面。</p>`};
+const home={name:'五子棋.html',path:'五子棋.html',html:ape.resources['五子棋.html'],files:ape.resources};
+const mime={js:'text/javascript',mjs:'text/javascript',css:'text/css',svg:'image/svg+xml',png:'image/png',webp:'image/webp',gif:'image/gif',jpg:'image/jpeg',jpeg:'image/jpeg',ico:'image/x-icon',avif:'image/avif',mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',webm:'video/webm',mp4:'video/mp4',woff:'font/woff',woff2:'font/woff2',ttf:'font/ttf',otf:'font/otf'};
+let current;
+const viewport=$('#viewport');
+let width,height,zoom=1,x=0,y=0,gesture,layoutPass=0;
+function position(){
+  const w=viewport.clientWidth,h=viewport.clientHeight;
+  const axis=(v,space)=>space>=0?space/2:Math.min(0,Math.max(space,v));
+  x=axis(x,w-width*zoom);y=axis(y,h-height*zoom);
+  frame.style.transform=`translate(${x}px,${y}px) scale(${zoom})`;
+  $('#fit').textContent=Math.round(zoom*100)+'%';
+}
+function fit(){
+  zoom=Math.min(viewport.clientWidth/width,viewport.clientHeight/height);
+  x=y=0;position();
+}
+function size(w,h){
+  width=Math.ceil(w);height=Math.ceil(h);
+  frame.style.width=width+'px';frame.style.height=height+'px';fit();
+}
+function resetViewport(){
+  if(!viewport.clientWidth||!viewport.clientHeight)return;
+  layoutPass=0;gesture=null;size(viewport.clientWidth,viewport.clientHeight);
+  frame.contentWindow?.postMessage('measure','*');
+}
+new ResizeObserver(resetViewport).observe(viewport);
+$('#fit').onclick=fit;
+$('#full').onclick=()=>ape.setFullscreen(true);
+$('#leave').onclick=()=>ape.setFullscreen(false);
+addEventListener('keydown',e=>{if(e.key==='Escape')ape.setFullscreen(false);});
+addEventListener('apechange',e=>{
+  if('fullscreen' in e.detail)document.body.classList.toggle('full',e.detail.fullscreen);
+});
+// The document has an opaque origin. Exchange geometry only, never its DOM.
+addEventListener('message',e=>{
+  if(e.source!==frame.contentWindow||viewport.hidden||!e.data)return;
+  const d=e.data;
+  if(d.kind==='measure' && d.w===width && d.h===height && layoutPass<3){
+    if(![d.required,d.requiredWidth].every(Number.isFinite))return;
+    if(d.requiredWidth>width+2 && width<4096){
+      layoutPass++;
+      const w=Math.min(4096,d.requiredWidth);
+      size(w,Math.max(height,Math.min(4096,w*viewport.clientHeight/viewport.clientWidth)));
+      return;
+    }
+    if(d.required<=height+2)return;
+    const wide=viewport.clientWidth>viewport.clientHeight && width<960;
+    layoutPass++;
+    if(wide)size(960,Math.max(600,960*viewport.clientHeight/viewport.clientWidth));
+    else {
+      const h=Math.min(4096,d.required);
+      size(Math.max(width,Math.min(4096,h*viewport.clientWidth/viewport.clientHeight)),h);
+    }
+  }else if(d.kind==='start'&&[d.x,d.y].every(Number.isFinite)){
+    gesture={x,y,zoom,ax:d.x,ay:d.y};
+  }else if(d.kind==='move'&&gesture&&[d.ratio,d.dx,d.dy].every(Number.isFinite)){
+    zoom=Math.max(.15,Math.min(5,gesture.zoom*d.ratio));
+    x=gesture.x+gesture.ax*(gesture.zoom-zoom)+d.dx*gesture.zoom;
+    y=gesture.y+gesture.ay*(gesture.zoom-zoom)+d.dy*gesture.zoom;
+    position();
+  }else if(d.kind==='exit')ape.setFullscreen(false);
+});
+function previewGestures(){
+  const send=data=>parent.postMessage(data,'*');
+  function measure(){
+    if(!document.body)return;
+    const style=getComputedStyle(document.body);
+    let required=innerHeight,requiredWidth=Math.max(innerWidth,document.documentElement.scrollWidth);
+    for(const el of document.body.children){
+      const r=el.getBoundingClientRect();
+      if(!r.height||getComputedStyle(el).position==='fixed')continue;
+      // Centered flex/grid content can overflow above or left of the scroll origin.
+      if(r.left+scrollX< -1 || r.right+scrollX>innerWidth+1){
+        requiredWidth=Math.max(requiredWidth,r.width+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight),innerWidth-2*(r.left+scrollX));
+      }
+      if(r.top+scrollY< -1 || ((el.matches('canvas')||el.querySelector('canvas')) && r.bottom+scrollY>innerHeight+1)){
+        required=Math.max(required,r.height+parseFloat(style.paddingTop)+parseFloat(style.paddingBottom)+2,innerHeight-2*(r.top+scrollY)+2);
+      }
+    }
+    send({kind:'measure',required,requiredWidth,w:innerWidth,h:innerHeight});
+  }
+  addEventListener('load',measure);addEventListener('resize',measure);
+  addEventListener('message',e=>{if(e.source===parent&&e.data==='measure')requestAnimationFrame(measure);});
+  addEventListener('keydown',e=>{if(e.key==='Escape')send({kind:'exit'});});
+  let start=null,tap=null;
+  const point=touches=>{
+    const a=touches[0],b=touches[1]||a;
+    return {n:touches.length,x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,
+      sx:(a.screenX+b.screenX)/2,sy:(a.screenY+b.screenY)/2,
+      dist:Math.hypot(a.screenX-b.screenX,a.screenY-b.screenY),local:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)};
+  };
+  // Delay touch-down on a game canvas until a tap can be distinguished from a pinch.
+  addEventListener('pointerdown',e=>{
+    if(!e.isTrusted||e.pointerType!=='touch'||e.target.tagName!=='CANVAS'||getComputedStyle(e.target).touchAction!=='manipulation')return;
+    e.stopImmediatePropagation();tap=e.isPrimary?e:null;
+  },true);
+  addEventListener('pointerup',e=>{
+    if(tap && tap.pointerId===e.pointerId){
+      const saved=tap;tap=null;
+      saved.target.dispatchEvent(new PointerEvent('pointerdown',saved));
+    }
+  },true);
+  addEventListener('pointercancel',()=>{tap=null;},true);
+  function begin(e){
+    if(!e.touches.length){start=null;return;}
+    start=point(e.touches);send({...start,kind:'start'});
+    if(start.n>1){tap=null;e.preventDefault();}
+  }
+  const capture={capture:true,passive:false};
+  addEventListener('touchstart',begin,capture);addEventListener('touchend',begin,capture);
+  addEventListener('touchcancel',()=>{start=tap=null;},capture);
+  addEventListener('touchmove',e=>{
+    if(!start||e.touches.length!==start.n)return;
+    const p=point(e.touches),dx=p.sx-start.sx,dy=p.sy-start.sy;
+    if(Math.hypot(dx,dy)>4)tap=null;
+    if(start.n===1 && document.documentElement.scrollHeight>innerHeight+2)return;
+    e.preventDefault();
+    const units=start.dist?start.local/start.dist:1;
+    send({kind:'move',ratio:start.dist?p.dist/start.dist:1,dx:dx*units,dy:dy*units});
+  },capture);
+}
+function render(){
+  const doc=new DOMParser().parseFromString(editor.value,'text/html');
+  const files=current.files||{}, cache=new Map(), missing=new Set();
+  let budget=48*1024*1024;
+  function css(source,path){
+    return source.replace(/(url\(\s*|@import\s+)(["']?)([^"'()\n]+?)(?:\2(?=\s*\))|\2(?=\s*;))/gi,
+      (whole,start,quote,ref)=>start+'"'+asset(ref.trim(),path).replaceAll('"','%22')+'"');
+  }
+  function asset(ref,base){
+    if(!ref || /^(?:[a-z]+:|\/\/|#)/i.test(ref))return ref;
+    let path,hash;
+    try{
+      const url=new URL(ref.startsWith('/')?'.'+ref:ref,'https://local.invalid/root/'+(ref.startsWith('/')?'':base));
+      if(url.origin!=='https://local.invalid'||!url.pathname.startsWith('/root/'))return '';
+      path=decodeURIComponent(url.pathname.slice(6));hash=url.hash;
+    }catch{return '';}
+    if(!Object.hasOwn(files,path)){missing.add(path);return '';}
+    if(!cache.has(path)){
+      cache.set(path,''); // Stop circular stylesheet imports.
+      const ext=path.split('.').pop().toLowerCase(), value=files[path];
+      const type=mime[ext]||'application/octet-stream';
+      const content=ext==='css'?css(value,path):value;
+      cache.set(path,'data:'+type+(typeof content==='string'?';charset=utf-8,'+encodeURIComponent(content):';base64,'+content.base64));
+    }
+    const result=cache.get(path);
+    if((budget-=result.length)<0)throw Error('展开后的项目超过 48 MB');
+    return result+hash;
+  }
+  const path=current.path||'index.html';
+  for(const node of doc.querySelectorAll('base,meta[http-equiv="refresh" i]'))node.remove();
+  for(const node of doc.querySelectorAll('script[src],img,source,audio,video,track,link[rel~=stylesheet],style,[style],[srcset]')){
+    for(const key of ['src','href','poster'])if(node.hasAttribute(key))node.setAttribute(key,asset(node.getAttribute(key),path));
+    if(node.localName==='style')node.textContent=css(node.textContent,path);
+    if(node.hasAttribute('style'))node.setAttribute('style',css(node.getAttribute('style'),path));
+    if(node.hasAttribute('srcset')&&!node.getAttribute('srcset').includes('data:')){
+      node.setAttribute('srcset',node.getAttribute('srcset').split(',').map(item=>item.trim().replace(/^\S+/,ref=>asset(ref,path))).join(', '));
+    }
+  }
+  $('footer').textContent=missing.size?'缺少资源：'+[...missing].slice(0,3).join('、'):'本地沙箱 · '+cache.size+' 个资源';
+  const helper=doc.createElement('script');
+  helper.textContent='('+previewGestures.toString()+')()';doc.head.prepend(helper);
+  resetViewport();frame.srcdoc='<!doctype html>'+doc.documentElement.outerHTML;
+}
 function mode(preview){
-  editor.hidden=preview;frame.hidden=!preview;
+  editor.hidden=preview;viewport.hidden=!preview;$('#fit').disabled=$('#full').disabled=!preview;
   $('#source').setAttribute('aria-pressed',String(!preview));$('#show').setAttribute('aria-pressed',String(preview));
-  if(preview)frame.srcdoc=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">`+editor.value;
-  else editor.focus();
+  if(!preview){editor.focus();return;}
+  try{render();}catch(error){frame.srcdoc='';$('footer').textContent=error.message;}
 }
 function load(file){
-  $('span').textContent=file.name;editor.value=file.html;mode(true);
-  $('footer').textContent='本地预览 · 脚本已禁用';
+  current=file;$('span').textContent=file.name;editor.value=file.html;mode(true);
 }
 $('#source').onclick=()=>mode(false);$('#show').onclick=()=>mode(true);
 $('#open').onclick=()=>picker.click();
+$('#home').onclick=()=>load(home);
+const directory=$('#directory');
+$('#folder').onclick=()=>ape.native?ape.explore():directory.click();
+directory.onchange=async()=>{
+  const entries=Array.from(directory.files);directory.value='';
+  if(!entries.length)return;
+  try{
+    const files=Object.create(null);
+    let size=0;
+    const pages=entries.filter(file=>/\.html?$/i.test(file.name)).sort((a,b)=>a.webkitRelativePath.split('/').length-b.webkitRelativePath.split('/').length);
+    const page=pages.find(file=>/^index\.html?$/i.test(file.name))||pages[0];
+    if(!page)throw Error('项目中没有 HTML 页面');
+    const relative=file=>file.webkitRelativePath.split('/').slice(1).join('/');
+    for(const file of entries){
+      const path=relative(file),ext=file.name.split('.').pop().toLowerCase();
+      if(!Object.hasOwn(mime,ext))continue;
+      if((size+=file.size)>16*1024*1024 || Object.keys(files).length>=128)throw Error('资源超过 128 个或 16 MB');
+      if(['js','mjs','css','svg'].includes(ext))files[path]=await file.text();
+      else files[path]={base64:await new Promise((resolve,reject)=>{
+        const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);
+      })};
+    }
+    if(page.size>16*1024*1024)throw Error('文件超过 16 MB');
+    load({name:page.name,path:relative(page),html:await page.text(),files});
+  }catch(error){$('footer').textContent=error.message;}
+};
 picker.onchange=async()=>{
   const file=picker.files[0];picker.value='';if(!file)return;
   try{
