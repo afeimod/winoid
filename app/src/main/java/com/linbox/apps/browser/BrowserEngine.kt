@@ -1550,20 +1550,22 @@ internal object BrowserDownloads {
                 toast(ctx, "开始下载：$filename")
             }
 
-            is DownloadRequest.Data -> {
+            is DownloadRequest.Data, is DownloadRequest.Blob -> {
                 val ctx = LinBoxApp.get()
-                val where = saveBytes(ctx, filename, request.mime, request.bytes)
-                if (where == null) {
-                    toast(ctx, "保存失败：存储不可用")
-                }
-            }
-
-            is DownloadRequest.Blob -> {
-                val ctx = LinBoxApp.get()
-                val where = saveTempFile(ctx, request.tmpFile, filename, request.mime)
-                if (where == null) {
-                    toast(ctx, "保存失败：存储不可用")
-                }
+                Thread {
+                    val saved = runCatching {
+                        val tmp = if (request is DownloadRequest.Blob) request.tmpFile else {
+                            File.createTempFile("linbox_dl_", ".tmp", ctx.cacheDir).also {
+                                it.writeBytes((request as DownloadRequest.Data).bytes)
+                            }
+                        }
+                        saveTempFileTo(ctx, tmp, filename, request.mime, "")
+                    }.getOrNull()
+                    if (saved != null) {
+                        com.winoid.desktop.ApeDownloads.completed(ctx, saved, request.contentLength)
+                        toast(ctx, "已保存到 "+saved.display)
+                    } else toast(ctx, "保存失败：存储不可用")
+                }.start()
             }
         }
     }
@@ -1593,6 +1595,8 @@ internal object BrowserDownloads {
     }
 
     fun ensureExtension(filename: String, mime: String?, contentDisposition: String?, url: String): String {
+        // APE is often served as generic binary, JSON or plain text.
+        if (filename.endsWith(".ape", true)) return filename
         val serverFilename = contentDisposition?.let { parseFilename(it, url, mime) }
         val serverExtension = serverFilename?.let { name ->
             name.substringAfterLast('.', "").takeIf { it.isNotBlank() && name.endsWith(".$it") }
@@ -1709,126 +1713,9 @@ internal object BrowserDownloads {
     // ---- 公共落盘 ----
 
     /**
-     * 字节落盘（LinBrowser 三级回退）：
-     * 1) 公共 Downloads 直写（targetSdk=28 legacy 路径 + 存储权限）；
-     * 2) MediaStore.Downloads（Android 10+，免权限兜底）；
-     * 3) 应用专属外部目录（免权限，最后兜底）。
-     * 返回最终位置描述（Toast 用）；null = 全部失败。
-     */
-    fun saveBytes(ctx: Context, filename: String, mimetype: String?, bytes: ByteArray): String? {
-        val name = sanitize(filename)
-        // 1) 公共 Downloads 直写
-        runCatching {
-            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            if (!dir.exists()) dir.mkdirs()
-            if (dir.canWrite()) {
-                val file = uniqueFile(dir, name)
-                FileOutputStream(file).use { it.write(bytes) }
-                scan(ctx, file.absolutePath, mimetype)
-                toast(ctx, "已保存到 Downloads/${file.name}")
-                return "Downloads/${file.name}"
-            }
-        }
-        // 2) MediaStore.Downloads（API 29+）
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
-            runCatching {
-                val unique = uniqueMediaStoreName(ctx, name)
-                val values = android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, unique)
-                    put(
-                        android.provider.MediaStore.Downloads.MIME_TYPE,
-                        mimetype ?: "application/octet-stream"
-                    )
-                    put(
-                        android.provider.MediaStore.Downloads.RELATIVE_PATH,
-                        Environment.DIRECTORY_DOWNLOADS
-                    )
-                }
-                val uri = ctx.contentResolver.insert(
-                    android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
-                ) ?: error("MediaStore insert null")
-                ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                    ?: error("openOutputStream null")
-                toast(ctx, "已保存到 Downloads/$unique")
-                return "Downloads/$unique"
-            }
-        }
-        // 3) 应用专属外部目录
-        return runCatching {
-            val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                ?: File(ctx.filesDir, "Download").also { it.mkdirs() }
-            val file = uniqueFile(dir, name)
-            FileOutputStream(file).use { it.write(bytes) }
-            toast(ctx, "已保存到应用目录 ${file.name}")
-            "app/${file.name}"
-        }.getOrNull()
-    }
-
-    /**
-     * blob 临时文件落盘（同 [saveBytes] 三级回退；直写成功用 rename 零拷贝）。
-     * 失败/取消由调用方删除临时文件。
-     */
-    fun saveTempFile(ctx: Context, tmp: File, filename: String, mimetype: String?): String? {
-        val name = sanitize(filename)
-        // 1) 公共 Downloads 直写（优先 rename，跨分区退 copy）
-        runCatching {
-            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            if (!dir.exists()) dir.mkdirs()
-            if (dir.canWrite()) {
-                val dst = uniqueFile(dir, name)
-                if (!tmp.renameTo(dst)) {
-                    tmp.copyTo(dst, overwrite = true)
-                    tmp.delete()
-                }
-                scan(ctx, dst.absolutePath, mimetype)
-                toast(ctx, "已保存到 Downloads/${dst.name}")
-                return "Downloads/${dst.name}"
-            }
-        }
-        // 2) MediaStore.Downloads（API 29+）
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
-            runCatching {
-                val unique = uniqueMediaStoreName(ctx, name)
-                val values = android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, unique)
-                    put(
-                        android.provider.MediaStore.Downloads.MIME_TYPE,
-                        mimetype ?: "application/octet-stream"
-                    )
-                    put(
-                        android.provider.MediaStore.Downloads.RELATIVE_PATH,
-                        Environment.DIRECTORY_DOWNLOADS
-                    )
-                }
-                val uri = ctx.contentResolver.insert(
-                    android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
-                ) ?: error("MediaStore insert null")
-                ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                    tmp.inputStream().use { it.copyTo(out) }
-                } ?: error("openOutputStream null")
-                tmp.delete()
-                toast(ctx, "已保存到 Downloads/$unique")
-                return "Downloads/$unique"
-            }
-        }
-        // 3) 应用专属外部目录
-        return runCatching {
-            val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                ?: File(ctx.filesDir, "Download").also { it.mkdirs() }
-            val dst = uniqueFile(dir, name)
-            if (!tmp.renameTo(dst)) {
-                tmp.copyTo(dst, overwrite = true)
-                tmp.delete()
-            }
-            toast(ctx, "已保存到应用目录 ${dst.name}")
-            "app/${dst.name}"
-        }.onFailure { tmp.delete() }.getOrNull()
-    }
-
-    /**
      * v1.3.0：带子目录的临时文件落盘（[AppDownloader] 应用内下载引擎 +
      * 资源嗅探批量下载用）。子目录逐段清洗（防 ../ 逃逸），三级回退同
-     * [saveTempFile]；返回落盘结果（File 直写/应用目录，Uri = MediaStore）。
+     * 普通下载；返回落盘结果（File 直写/应用目录，Uri = MediaStore）。
      */
     fun saveTempFileTo(
         ctx: Context,
@@ -2012,23 +1899,24 @@ internal object BrowserDownloads {
                   try{
                     if(xhr.status!==200&&xhr.status!==0){window.__linboxDownload.fail('${esc(token)}',xhr.status);return;}
                     var b=xhr.response;
-                    if(!b || b.size > 67108864){window.__linboxDownload.fail('${esc(token)}',-1);return;}
-                    var fr=new FileReader();
+                    var bridge=window.__linboxDownload, id='${esc(token)}';
+                    if(!b || !bridge.begin(id,b.size))return;
+                    var pos=0, fr=new FileReader();
+                    function next(){
+                      if(pos===b.size){bridge.end(id);return;}
+                      // At most 384 KiB of base64 per call.
+                      var slice=b.slice(pos,pos+294912);
+                      pos+=slice.size;
+                      fr.readAsDataURL(slice);
+                    }
                     fr.onload=function(){
                       try{
                         var s=String(fr.result||'');
-                        var i=s.indexOf(',');
-                        var b64=i>=0?s.substring(i+1):s;
-                        window.__linboxDownload.begin('${esc(token)}');
-                        var N=393216; // 384KB，4 的倍数（base64 分块可独立解码）
-                        for(var o=0;o<b64.length;o+=N){
-                          window.__linboxDownload.chunk('${esc(token)}',b64.substr(o,N));
-                        }
-                        window.__linboxDownload.end('${esc(token)}');
-                      }catch(e){window.__linboxDownload.fail('${esc(token)}',-2);}
+                        if(bridge.chunk(id,s.substring(s.indexOf(',')+1)))next();
+                      }catch(e){bridge.fail(id,-2);}
                     };
-                    fr.onerror=function(){window.__linboxDownload.fail('${esc(token)}',-3);};
-                    fr.readAsDataURL(b);
+                    fr.onerror=function(){bridge.fail(id,-3);};
+                    next();
                   }catch(e){window.__linboxDownload.fail('${esc(token)}',-2);}
                 };
                 xhr.onerror=function(){window.__linboxDownload.fail('${esc(token)}',0);};
@@ -2053,6 +1941,7 @@ internal object BrowserDownloads {
         private var token: String? = null
         private var started = false
         private var written = 0L
+        private var expected = 0L
         private var expiry: Runnable? = null
         private var generation = 0L
 
@@ -2067,29 +1956,38 @@ internal object BrowserDownloads {
             return issued
         }
 
-        @JavascriptInterface @Synchronized fun begin(credential: String?) {
-            if (credential == null || credential != token || started) return
+        @JavascriptInterface @Synchronized fun begin(credential: String?, size: Long): Boolean {
+            if (credential == null || credential != token || started) return false
+            if (size <= 0 || (!filename.endsWith(".ape", true) && size > 64L * 1024 * 1024)) {
+                fail(credential, -1)
+                return false
+            }
             started = true
-            runCatching {
+            expected = size
+            return runCatching {
                 val file = File.createTempFile("linbox_dl_", ".tmp", ctx.cacheDir)
                 tmp = file
                 out = FileOutputStream(file)
-            }.onFailure { cancel() }
+                true
+            }.getOrElse { fail(credential, -2); false }
         }
 
-        @JavascriptInterface @Synchronized fun chunk(credential: String?, b64: String?) {
-            if (credential == null || credential != token || !started || b64 == null) return
-            if (b64.length > 393216) { cancel(); return }
-            runCatching {
+        @JavascriptInterface @Synchronized fun chunk(credential: String?, b64: String?): Boolean {
+            if (credential == null || credential != token || !started || b64 == null) return false
+            return runCatching {
+                require(b64.length in 1..393216)
                 val bytes = Base64.decode(b64, Base64.DEFAULT)
-                if (written + bytes.size > 64L * 1024 * 1024) { cancel(); return }
-                out?.write(bytes) ?: return
+                require(bytes.isNotEmpty() && bytes.size <= expected - written)
+                checkNotNull(out).write(bytes)
                 written += bytes.size
-            }.onFailure { cancel() }
+                expiry?.let { mainHandler.removeCallbacks(it); mainHandler.postDelayed(it, 120_000L) }
+                true
+            }.getOrElse { fail(credential, -2); false }
         }
 
         @JavascriptInterface @Synchronized fun end(credential: String?) {
             if (credential == null || credential != token || !started) return
+            if (written != expected) return fail(credential, -2)
             val source = tmp ?: return
             val expectedGeneration = generation
             val approvedName = filename

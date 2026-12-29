@@ -1,6 +1,6 @@
 import {readFile, writeFile, mkdir, lstat} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
-import {categoryName,indexShop,shop,packageLimit} from './index-ape.mjs';
+import {categoryName,indexShop,shop} from './index-ape.mjs';
 
 const [source, option] = process.argv.slice(2);
 if (!source || (option && option !== '--publish')) throw Error('npm run ape:pack -- <app-directory> [--publish]');
@@ -27,7 +27,6 @@ for (const path of manifest.resources || []) {
   resources[path] = await readFile(join(source,path),'utf8');
 }
 const raw = JSON.stringify({format,...metadata,widget:manifest.widget === true,html,resources}) + '\n';
-if (Buffer.byteLength(raw) > packageLimit) throw Error('Package exceeds 100 MiB');
 const dir = option ? shop : resolve(source);
 await mkdir(dir, {recursive:true});
 if (option) {

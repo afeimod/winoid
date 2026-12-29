@@ -223,7 +223,7 @@
     picker.addEventListener('change', async () => {
       const files = Array.from(picker.files || []); let imported = 0;
       for (const file of files) {
-        if (file.size > 3 * 1024 * 1024 && /\.ape$/i.test(file.name)) { await XP.ape.installFile(file); continue; }
+        if (/\.ape$/i.test(file.name) && (file.size > 3 * 1024 * 1024 || await file.slice(0,4).text()==='APE2')) { await XP.ape.installFile(file); continue; }
         if (file.size > 3 * 1024 * 1024) { handleError(new Error(file.name + '\n' + tr('文件超过 3 MB 的虚拟文件导入上限。音频可以在音乐播放器直接打开。', 'This exceeds the 3 MB virtual file import limit. Audio can be opened directly in Music Player.'))); continue; }
         const mediaMime = inferMime(file.name, file.type), textFile = /\.ape$/i.test(file.name) || isTextFile({ name: file.name, mime: mediaMime });
         if (!textFile && !/^(image|audio|video)\//.test(mediaMime)) { handleError(new Error(file.name + '\n' + tr('支持文本、图像、音频和视频文件。不能运行 EXE 程序。', 'Text, image, audio, and video files are supported. EXE programs cannot run.'))); continue; }
@@ -389,11 +389,12 @@
     do {
       const part=await storageCall('read',{session:node.phoneSession,id:node.phoneEntry.id,apeOffset:offset,maxBytes:1024*1024});
       if(part?.session!==node.phoneSession || part.encoding!=='base64')throw Error('stale_session');
-      const chunk=Uint8Array.from(atob(part.base64),c=>c.charCodeAt(0));
+      const binary=atob(part.base64),chunk=new Uint8Array(binary.length);
+      for(let i=0;i<binary.length;i++)chunk[i]=binary.charCodeAt(i);
       total??=part.totalBytes??chunk.length;
       offset+=chunk.length;
-      if(!chunk.length||total>XP.ape.limit||offset>total||total!==(part.totalBytes??total))throw Error('Invalid APE file');
-      chunks.push(chunk);
+      if(!chunk.length||!Number.isSafeInteger(total)||offset>total||total!==(part.totalBytes??total))throw Error('Invalid APE file');
+      chunks.push(new Blob([chunk]));
     }while(offset<total);
     await XP.ape.installFile(new Blob(chunks));
   }

@@ -347,11 +347,16 @@ internal class AndroidFileStorage(
         if (!file.isFile) throw Failure("is_directory")
         val maximum = integer(message, "maxBytes", MAX_READ_BYTES, 1, MAX_READ_BYTES)
         val chunked = message.has("apeOffset") && file.extension.equals("ape", ignoreCase = true)
-        val offset = if (chunked) integer(message,"apeOffset",0,0,100 * 1024 * 1024) else 0
-        if (file.length() > (if (chunked) 100 * 1024 * 1024 else maximum)) throw Failure("file_too_large")
+        val offset = if (chunked) {
+            val value = message.opt("apeOffset") as? Number ?: throw Failure("invalid_request")
+            value.toLong().also {
+                if (it !in 0L..file.length() || value.toDouble() != it.toDouble()) throw Failure("invalid_request")
+            }
+        } else 0L
+        if (!chunked && file.length() > maximum) throw Failure("file_too_large")
         val output = ByteArrayOutputStream()
         FileInputStream(selected.paths.checked(file)).use { input ->
-            if (chunked) input.channel.position(offset.toLong())
+            if (chunked) input.channel.position(offset)
             val buffer = ByteArray(8192)
             while (true) {
                 checkActive(selected)

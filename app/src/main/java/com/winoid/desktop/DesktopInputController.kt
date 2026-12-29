@@ -203,6 +203,12 @@ internal class DesktopInputController(
                 val viewport = message.optJSONObject("viewport")
                 viewport?.optDouble("width")?.takeIf { it.isFinite() && it in 1.0..100000.0 }?.let { viewportWidth = it.toFloat() }
                 viewport?.optDouble("height")?.takeIf { it.isFinite() && it in 1.0..100000.0 }?.let { viewportHeight = it.toFloat() }
+                // Game contacts bypass trackpad tap/hold recognition inside the active frame only.
+                root.gameTouch = message.optJSONObject("gameTouch")?.takeIf { viewportWidth > 0 && viewportHeight > 0 }?.let {
+                    val start = desktopRootPoint(it.getDouble("left").toFloat(), it.getDouble("top").toFloat())
+                    val end = desktopRootPoint(it.getDouble("right").toFloat(), it.getDouble("bottom").toFloat())
+                    android.graphics.RectF(start.first, start.second, end.first, end.second)
+                }
                 val target = message.optString("target")
                 setTarget(target == "browser", message.optString("appSessionId").takeIf { target == "appWindow" })
                 val linuxSessionId = message.optString("linuxSessionId").takeIf { target == "linux" }
@@ -415,6 +421,7 @@ internal class DesktopInputController(
         GamepadController.releaseAllKeys()
         browser.cancelGlobalKeys()
         appWindows.cancelGlobalKeys()
+        root.gameTouch = null
         root.setTrackpadEnabled(false)
         root.cancelInputTouches()
         focusDesktop()
@@ -502,6 +509,7 @@ internal class DesktopInputRootLayout(context: Context) : FrameLayout(context) {
     private val directPointers = mutableSetOf<Int>()
     private val trackpadPointers = linkedMapOf<Int, DesktopTouchPoint>()
     private val suppressedPointers = mutableSetOf<Int>()
+    var gameTouch: android.graphics.RectF? = null
     private var trackpadEnabled = false
     private var overlayDownTime = 0L
     private var desktopDownTime = 0L
@@ -573,7 +581,8 @@ internal class DesktopInputRootLayout(context: Context) : FrameLayout(context) {
                 } else {
                     DesktopInputHitRegions.outsideTouch()
                     inputPointers.remove(id)
-                    if (trackpadEnabled && event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN) && event.getToolType(index) != MotionEvent.TOOL_TYPE_MOUSE) {
+                    if (trackpadEnabled && gameTouch?.contains(event.getX(index), event.getY(index)) != true &&
+                        event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN) && event.getToolType(index) != MotionEvent.TOOL_TYPE_MOUSE) {
                         trackpadPointers[id] = point(event, index)
                     } else {
                         directPointers.add(id)

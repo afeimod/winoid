@@ -180,9 +180,10 @@ internal class ReferenceBrowserController(
             }
             "navigate" -> {
                 val url = validUrl(message.optString("url"))
-                val tab = requireTab(message)
                 tabs.hideCustomView()
-                tab.loadUrl(url)
+                // The desktop can navigate before Compose creates its initial home tab.
+                if (tabs.tabs.isEmpty() && !message.has("tabId")) tabs.openTab(url)
+                else requireTab(message).loadUrl(url)
                 tabs.addressInput = url
             }
             "back" -> {

@@ -321,7 +321,7 @@ fun DownloadPromptDialog() {
 
     val origin = when (request) {
         is DownloadRequest.Http -> runCatching { Uri.parse(request.url).host }.getOrNull()
-        is DownloadRequest.PendingBlob -> "页面数据 (blob，最大 64 MB)"
+        is DownloadRequest.PendingBlob -> if (name.endsWith(".ape", true)) "页面数据 (APE)" else "页面数据 (blob，最大 64 MB)"
         is DownloadRequest.Blob -> "页面数据 (blob)"
         is DownloadRequest.Data -> "内嵌数据 (data)"
     } ?: "未知来源"

@@ -222,6 +222,7 @@ object AppDownloader {
                         finishTask(id, Status.FAILED, "存储不可用")
                         runCatching { notifyFailed(nm, id, filename, "存储不可用") }
                     } else {
+                        com.winoid.desktop.ApeDownloads.completed(ctx, saved, done)
                         finishTask(id, Status.COMPLETED, destination = saved.display)
                         runCatching { notifyDone(nm, id, filename, saved) }
                     }

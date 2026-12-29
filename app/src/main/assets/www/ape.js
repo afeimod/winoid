@@ -12,17 +12,17 @@
     local: [t('离线 · 内置目录','Offline · Bundled catalog'), 'apeshop/']
   };
   const installed = new Map(), clients = new Map(), widgets = new Map();
-  const limit = 100 * 1024 * 1024, viewer = 'winoid.html';
+  const viewer = 'winoid.html';
   const key = id => 'ape-' + id;
   const fail = error => XP.dialog({title, icon:'warning', message:error.message || String(error)});
-  const invalid = () => { throw new Error(t('无效的 APE v1 安装包或清单。','Invalid APE v1 package or catalog.')); };
+  const invalid = () => { throw new Error(t('APE 安装包或清单无效、不完整。','Invalid APE package or catalog.')); };
   const bytes = value => new TextEncoder().encode(value).length;
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, Math.round(x)));
-  function parse(raw, catalog = false, size) {
-    if (typeof raw !== 'string' || (size ?? bytes(raw)) > (catalog ? 524288 : limit)) invalid();
+  function parse(raw, catalog = false, binary = false) {
+    if (typeof raw !== 'string' || (catalog && bytes(raw)>524288)) invalid();
     let value;
     try { value = JSON.parse(raw); } catch { invalid(); }
-    if (value?.format !== 'ape/1') invalid();
+    if (value?.format !== (binary?'ape/2':'ape/1')) invalid();
     const list = catalog ? value.apps : [value], seen = new Set();
     if (!Array.isArray(list) || list.length > 200) invalid();
     for (const item of list) {
@@ -33,7 +33,10 @@
       }
       if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(item.icon)) invalid();
       if (catalog) {
-        if (item.size !== undefined && (!Number.isSafeInteger(item.size) || item.size < 1 || item.size > limit)) invalid();
+        if (item.size !== undefined && (!Number.isSafeInteger(item.size) || item.size < 1)) invalid();
+        if (item.parts!==undefined && (!Array.isArray(item.parts)||!item.size||!item.sha256||
+            item.parts.some(p=>!Number.isSafeInteger(p?.size)||p.size<=0||typeof p.sha256!=='string'||!/^[a-f0-9]{64}$/.test(p.sha256))||
+            item.parts.reduce((n,p)=>n+p.size,0)>=item.size)) invalid();
         if (item.sha256 !== undefined && (typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256))) invalid();
         if (typeof item.file !== 'string' || !/^(?:[a-z][a-z0-9-]{0,31}\/)?[a-z0-9\u3400-\u9fff][a-z0-9\u3400-\u9fff._-]{0,95}\.ape$/.test(item.file)) invalid();
       } else if (typeof item.html !== 'string' || !item.html.trim()) invalid();
@@ -122,9 +125,27 @@
   function matches(pkg, expected) {
     return ['id','name','version','icon','description'].every(field => pkg[field] === expected[field]);
   }
-  async function installFile(file) {
-    if(file.size>limit)return fail(Error(t('安装包超过 100 MiB','Package exceeds 100 MiB')));
-    try { return await confirmInstall(parse(await file.text(),false,file.size)); }
+  async function readPackage(file) {
+    const prefix=new DataView(await file.slice(0,8).arrayBuffer());
+    if(prefix.byteLength<8 || prefix.getUint32(0)!==0x41504532)return parse(await file.text());
+    let offset=8+prefix.getUint32(4,true);
+    if(offset>file.size)invalid();
+    const pkg=parse(await file.slice(8,offset).text(),false,true);
+    if(!Array.isArray(pkg.blocks))invalid();
+    const resources=Object.assign(Object.create(null),pkg.resources);
+    for(const block of pkg.blocks){
+      if(typeof block?.name!=='string'||!block.name||Object.hasOwn(resources,block.name)||
+         !Number.isSafeInteger(block.size)||block.size<1||block.size>file.size-offset)invalid();
+      resources[block.name]=file.slice(offset,offset+block.size);
+      offset+=block.size;
+    }
+    if(offset!==file.size)invalid();
+    delete pkg.blocks;
+    pkg.resources=resources;
+    return pkg;
+  }
+  async function installFile(file,source) {
+    try { return await confirmInstall(await readPackage(file),source); }
     catch (error) { fail(error); }
   }
   async function install(raw, source) {
@@ -208,6 +229,10 @@
       if (file && client) { client.file = file; client.port?.postMessage({file}); }
       return old;
     }
+    if (pkg.id==='winoid.pal') {
+      const toast = document.querySelector('#notification');
+      if (toast?.querySelector('strong')?.textContent===title) toast.hidden=true;
+    }
     const frame = runtime(pkg, false, file);
     return XP.openWindow({id, title:pkg.name, icon:pkg.icon, width:720, height:520,
       minWidth:320, minHeight:260, windowClass:'ape-window', content:frame,
@@ -269,7 +294,7 @@
   }
   new ResizeObserver(() => { for (const id of widgets.keys()) updateWidget(installed.get(id)); }).observe(desktop);
 
-  async function download(route, file, progress) {
+  async function download(route, file, progress, expected) {
     const api = !native && route === 'api';
     const base = native && route !== 'local' ? `ape-remote/${route}/` : sources[route][1];
     const url = base + file.split('/').map(encodeURIComponent).join('/') + (api ? '?ref=main' : '');
@@ -280,7 +305,7 @@
       const response = await fetch(url, {signal:controller.signal, redirect:'error', credentials:'omit', cache:'no-store',
         headers:api ? {Accept:'application/vnd.github.raw+json'} : {}});
       if (!response.ok) throw new Error(t('下载失败，请刷新商店后重试。','Download failed. Refresh the store and try again.'));
-      const maximum=catalog?524288:limit;
+      const maximum=catalog?524288:expected??Infinity;
       if (Number(response.headers.get('content-length')) > maximum) invalid();
       const reader=response.body.getReader(), chunks=[];
       let count=0;
@@ -289,12 +314,13 @@
         if(done)break;
         count+=value.length;
         if(count>maximum){controller.abort();invalid();}
-        chunks.push(value);
+        chunks.push(new Blob([value]));
         if(!catalog){
           clearTimeout(timer); timer=setTimeout(()=>controller.abort(),30000);
           progress?.(count);
         }
       }
+      if(expected && count!==expected)invalid();
       const blob=new Blob(chunks);
       return catalog?blob.text():blob;
     } finally { clearTimeout(timer); }
@@ -306,27 +332,37 @@
     }
     throw new Error('catalog unavailable');
   }
-  async function fetchPackage(pkg, preferred, progress) {
+  async function fetchPart(file, expected, sha256, preferred, progress) {
     const routes = preferred === 'local' ? ['local'] : new Set([preferred,...Object.keys(sources)]);
     const mirror = route => route === 'cdn' || route === 'proxy';
     const copies = new Set();
     for (const route of routes) {
       try {
-        const blob = await download(route,pkg.file,progress);
+        const blob = await download(route,file,progress,expected);
         const digest = await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
         const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
-        if (pkg.sha256 && hash !== pkg.sha256) continue;
+        if (sha256 && hash !== sha256) continue;
         // One mirror alone cannot authenticate its own catalog and executable.
-        if (mirror(route) && (mirror(preferred) || !pkg.sha256) && !copies.has(hash)) {
+        if (mirror(route) && (mirror(preferred) || !sha256) && !copies.has(hash)) {
           copies.add(hash);
           continue;
         }
-        const parsed=parse(await blob.text(),false,blob.size);
-        if(!matches(parsed,pkg))continue;
-        return confirmInstall(parsed,sources[route][0]);
+        return {blob,source:sources[route][0]};
       } catch { /* Retry a different route on stale or invalid downloads. */ }
     }
     throw new Error(t('无法下载或核对安装包，请刷新商店后重试。','Package download or verification failed. Refresh the store and try again.'));
+  }
+  async function fetchPackage(pkg,preferred,progress){
+    const parts=pkg.parts||[], blobs=[], origins=new Set();
+    const first={size:pkg.size && pkg.size-parts.reduce((n,p)=>n+p.size,0),sha256:pkg.sha256};
+    let received=0;
+    for(const [i,part] of [first,...parts].entries()){
+      const {blob,source}=await fetchPart(pkg.file+(i?'.'+i:''),part.size,part.sha256,preferred,n=>progress(received+n));
+      blobs.push(blob);origins.add(source);received+=blob.size;
+    }
+    const parsed=await readPackage(new Blob(blobs));
+    if(!matches(parsed,pkg))invalid();
+    return confirmInstall(parsed,[...origins].join(', '));
   }
   function shop() {
     const old = XP.getWindow('apeshop');
@@ -338,16 +374,36 @@
       parent.append(node);
       return node;
     }
-    let catalog = [], bundled = [], route = 'local', library = false, selected = '';
+    let catalog = [], bundled = [], route = 'local', tab = 'discover', selected = '';
+    let downloads = [], downloadRequest = 0, catalogStatus = '', loadingCatalog = false;
+    const localDownload = async id => {
+      const response = await fetch('ape-downloads/'+encodeURIComponent(id),{cache:'no-store',headers:{'X-Winoid-APE':'1'}});
+      if (!response.ok) throw Error(t('文件不可用，请刷新或选择本地安装。','File unavailable. Refresh or choose Local install.'));
+      return response;
+    };
+    async function loadDownloads() {
+      const request = ++downloadRequest;
+      try {
+        const items = await (await localDownload('list')).json();
+        if (request!==downloadRequest) return;
+        downloads = items;
+        if (tab==='downloads') render();
+      } catch (error) { if (tab==='downloads' && request===downloadRequest) fail(error); }
+    }
+    function showTab(next) {
+      tab = next; query.value = ''; render();
+      if (next==='downloads') loadDownloads();
+    }
     const categories = E('nav','ape-tools ape-categories');
     const category = item => item.file.includes('/') ? item.file.split('/')[0] : 'other';
     const labels = new Map([['',t('全部','All')],['widgets',t('桌面插件','Widgets')],['tools',t('实用工具','Tools')],['games',t('游戏','Games')],['other',t('其他','Other')]]);
-    const discover = button(toolbar,t('发现','Discover'),() => { library = false; render(); });
-    const installedTab = button(toolbar,t('已安装','Installed'),() => { library = true; render(); });
+    const discover = button(toolbar,t('发现','Discover'),() => showTab('discover'));
+    const installedTab = button(toolbar,t('已安装','Installed'),() => showTab('library'));
+    const downloadsTab = XP.nativeAvailable && button(toolbar,t('已下载','Downloads'),()=>showTab('downloads'));
     const query = E('input','xp-input');
     query.type = 'search'; query.placeholder = t('搜索应用','Search apps'); query.oninput = render;
     toolbar.append(query);
-    const reload = button(toolbar,'↻',load);
+    const reload = button(toolbar,'↻',()=>tab==='downloads'?loadDownloads():load());
     reload.title = t('刷新','Refresh');
     const picker = E('input'); picker.type = 'file'; picker.hidden = true;
     picker.accept = '.ape,application/octet-stream,application/json,text/plain';
@@ -355,18 +411,67 @@
       const file = picker.files[0]; picker.value = '';
       if (!file) return;
       try {
-        if (!/\.ape$/i.test(file.name) || file.size > limit) invalid();
+        if (!/\.ape$/i.test(file.name)) invalid();
         await installFile(file);
       } catch (error) { fail(error); }
     };
     button(toolbar,t('本地安装','Local install'),() => picker.click());
+    async function openLink(value,direct) {
+      let url;
+      try {
+        const link = value.trim();
+        url = new URL(link);
+        if (/[\u0000-\u001f\\]/.test(link) || !['https:','http:'].includes(url.protocol) || url.username || url.password ||
+            !url.hostname || url.hostname==='appassets.androidplatform.net' || url.href.length>4096) throw Error();
+      } catch { return fail(Error(t('请输入有效的 HTTP 或 HTTPS 链接。','Enter a valid HTTP or HTTPS URL.'))); }
+      if (XP.nativeAvailable) showTab('downloads');
+      if (!direct) return XP.openBrowser(url.href);
+      try {
+        await XP.browserRequest('apeDownload',{url:url.href});
+        XP.notify(title,t('已加入 LinBrowser 下载队列。完成后请在“已下载”中安装。','Queued in LinBrowser. Install from Downloads when complete.'));
+      } catch (error) { fail(error); }
+    }
+    button(toolbar,t('链接下载','Download link'),()=>XP.dialog({
+      title:t('网盘或在线下载','Cloud or online download'),icon:'apeshop',width:450,height:230,
+      message:XP.nativeAvailable ? t('网盘分享页用内置浏览器打开。完整 .ape 直链可直接下载，完成后在“已下载”中安装。',
+        'Open a cloud share in LinBrowser or download a direct .ape link. Install from Downloads when complete.') :
+        t('网页预览版下载完整 .ape 后请选“本地安装”。','In web preview, download the complete .ape and choose Local install.'),
+      input:{placeholder:'https://'},buttons:[{label:t('浏览器打开','Open link'),onClick:value=>openLink(value,false)},
+        ...XP.nativeAvailable?[{label:t('直链下载','Direct download'),onClick:value=>openLink(value,true)}]:[],
+        {label:t('取消','Cancel')}]
+    }));
+    function renderDownloads() {
+      for (const item of downloads) {
+        if (!item.name.toLowerCase().includes(query.value.trim().toLowerCase())) continue;
+        const row = E('article','ape-item'), details = E('div'), actions = E('div','ape-actions');
+        details.append(E('strong','',item.name),E('p','',(item.size/1048576).toFixed(2)+' MiB · '+new Date(item.time).toLocaleString()));
+        row.append(image('apeshop'),details,actions); list.append(row);
+        const install = button(actions,t('安装','Install'),async () => {
+          install.disabled = true; install.textContent=t('读取中…','Reading…');
+          try {
+            const blob = await (await localDownload(item.id)).blob();
+            if (blob.size!==item.size) invalid();
+            await installFile(blob,'LinBrowser · '+item.name);
+          } catch (error) { fail(error); }
+          finally { install.disabled=false; install.textContent=t('安装','Install'); }
+        });
+      }
+      if (!list.childElementCount) list.append(E('p','ape-empty',t('暂无匹配的 .ape 文件。点击“链接下载”或在 LinBrowser 中下载。',
+        'No matching .ape downloads. Use Download link or LinBrowser.')));
+    }
     root.append(toolbar,categories,list,status,picker);
     const win = XP.openWindow({id:'apeshop',title,icon:'apeshop',width:680,height:445,minWidth:330,minHeight:250,content:root});
     function render() {
-      discover.setAttribute('aria-pressed', String(!library)); installedTab.setAttribute('aria-pressed', String(library));
+      const library = tab==='library', downloading = tab==='downloads';
+      discover.setAttribute('aria-pressed', String(tab==='discover'));
+      installedTab.setAttribute('aria-pressed', String(library));
+      if (downloadsTab) downloadsTab.setAttribute('aria-pressed', String(downloading));
+      reload.disabled = !downloading && loadingCatalog;
+      status.textContent = downloading ? 'LinBrowser · '+downloads.length : catalogStatus;
       list.replaceChildren();
       categories.replaceChildren();
-      categories.hidden = library;
+      categories.hidden = library || downloading;
+      if (downloading) return renderDownloads();
       const folders = new Set(['',...catalog.map(category)]);
       if (!folders.has(selected)) selected = '';
       for (const folder of folders) {
@@ -406,8 +511,8 @@
       if (!list.childElementCount) list.append(E('p','ape-empty',library && !installed.size ? t('还没有安装应用','No installed applications') : t('没有匹配的应用','No matching applications')));
     }
     async function load() {
-      reload.disabled = true;
-      status.textContent = t('正在连接 GitHub…','Connecting to GitHub…');
+      loadingCatalog = true;
+      catalogStatus = t('正在读取目录…','Loading catalog…'); render();
       const online = fetchCatalog().catch(() => null);
       try {
         if (!catalog.length) {
@@ -426,22 +531,26 @@
           return item.file.includes('/') ? item : local;
         });
         route = result.route;
-        status.textContent = sources[route][0] + '  ·  ' + catalog.length;
-        render();
-      } catch { status.textContent = t('目录加载失败','Catalog unavailable'); }
-      finally { reload.disabled = false; }
+        catalogStatus = sources[route][0] + '  ·  ' + catalog.length;
+      } catch { catalogStatus = t('目录加载失败','Catalog unavailable'); }
+      finally { loadingCatalog = false; render(); }
     }
     win.renderShop = render;
+    win.reloadDownloads = loadDownloads;
     load();
     return win;
   }
+  addEventListener('xp:ape-downloaded',()=>{
+    XP.getWindow('apeshop')?.reloadDownloads();
+    XP.notify(title,t('APE 下载完成，可在商店“已下载”中安装。','APE download complete. Install from Downloads in the store.'));
+  });
   let lastView = 0;
   async function view(name,html,location) {
     const request = ++lastView, pkg = installed.get(viewer);
     const files = location?.root ? await XP.htmlResources(html,location) : {};
     if (pkg && pkg === installed.get(viewer) && request === lastView) return launch(pkg,{name,html,files});
   }
-  XP.ape = {install, installFile, limit, entries, handles:name => /\.html?$/i.test(name) && installed.has(viewer), view};
+  XP.ape = {install, installFile, entries, handles:name => /\.html?$/i.test(name) && installed.has(viewer), view};
   const baseLaunch = XP.launch;
   XP.launch = function(name, ...args) {
     if (name === 'apeshop') return shop();

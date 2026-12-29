@@ -787,6 +787,10 @@
     const linuxRoot=body?.querySelector('.linux-app'),linuxSessionId=linuxRoot?.dataset.linuxSessionId||'',linuxKind=linuxRoot?.dataset.linuxKind||'';
     const target=linuxSessionId?'linux':appSessionId?'appWindow':body?.querySelector('.app-ie-reference')?'browser':'desktop';
     const state={type:'desktopInput',action:'state',target,appSessionId,linuxSessionId,linuxKind,viewport:{width:innerWidth,height:innerHeight},cursor:XP.cursorState(),mouseControlMode:getSetting('inputMode','direct')==='trackpad'?'trackpad':'touch',mouseCursorEnabled:getSetting('mouseCursorEnabled',true)};
+    if(state.mouseControlMode==='trackpad' && active?.id==='ape-winoid.pal' && body){
+      const rect=body.querySelector('.ape-frame')?.getBoundingClientRect();
+      if(rect)state.gameTouch={left:rect.left,top:rect.top,right:rect.right,bottom:rect.bottom};
+    }
     const signature=JSON.stringify(state);if(signature!==lastInputState){lastInputState=signature;if(XP.nativeAvailable)nativeMessage(state);}
   }
   window.addEventListener('xp:input-settings',event=>{const d=event.detail||{};if(['touch','trackpad'].includes(d.mouseControlMode))saveSetting('inputMode',d.mouseControlMode==='trackpad'?'trackpad':'direct');if(typeof d.mouseCursorEnabled==='boolean')saveSetting('mouseCursorEnabled',d.mouseCursorEnabled);applySettings();});

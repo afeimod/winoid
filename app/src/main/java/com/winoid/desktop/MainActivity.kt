@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
             if (right - left != oldRight - oldLeft) DesktopAppearanceState.refreshDesktopWidth(right - left)
         }
         desktopAlive = true
+        ApeDownloads.records(this).registerOnSharedPreferenceChangeListener(apeDownloadListener)
         browserController = ReferenceBrowserController(this, root, desktop, ::dispatchBrowserEvent,
             onFocus = { if (::desktopInput.isInitialized) desktopInput.focusBrowser() },
             onHidden = { if (::desktopInput.isInitialized) desktopInput.focusDesktop() })
@@ -250,6 +251,12 @@ class MainActivity : ComponentActivity() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                 desktopMedia.intercept(request)?.let { return it }
                 if (!isLocalAsset(request.url)) return blockedResponse()
+                if (request.url.path?.startsWith("/assets/www/ape-downloads/") == true) {
+                    if (request.isForMainFrame || request.method != "GET" ||
+                        request.requestHeaders.none { it.key.equals("X-Winoid-APE", true) && it.value == "1" }) return blockedResponse()
+                    return ApeDownloads.fetch(applicationContext, request.url.path!!.removePrefix("/assets/www/ape-downloads/"))
+                        ?: blockedResponse(404)
+                }
                 if (request.url.path?.startsWith("/assets/www/ape-remote/") == true) {
                     if (request.isForMainFrame || request.method != "GET") return blockedResponse()
                     return ApeShop.fetch(request.url.path!!.removePrefix("/assets/www/ape-remote/"))
@@ -355,7 +362,7 @@ class MainActivity : ComponentActivity() {
             requestId = message.optString("requestId").take(128)
             type = message.optString("type")
             val limit = if ((type == "musicOpen" || type == "video" && message.optString("action") == "open") && message.optString("source") == "virtual") MAX_EXPORT_BASE64 + 4096
-                else if (type in setOf("browserLayout", "cameraLayout", "musicLayout", "videoLayout", "appWindowLayout", "linuxLayout", "phone")) 16 * 1024 else 4096
+                else if (type in setOf("apeDownload", "browser", "browserLayout", "cameraLayout", "musicLayout", "videoLayout", "appWindowLayout", "linuxLayout", "phone")) 16 * 1024 else 4096
             if (type != "exportFile" && raw.length > limit) {
                 respond(reply, requestId, type, false, error = "invalid_request")
                 return
@@ -419,6 +426,14 @@ class MainActivity : ComponentActivity() {
                         respond(reply, requestId, type, false, error = failure.code)
                         // Stale callers cannot inject an error into a new session.
                         if (failure.code != "stale_session") browserController.emitError(failure.code)
+                    }
+                }
+                "apeDownload" -> {
+                    val url = BrowserUrlPolicy.normalize(message.optString("url"))
+                    if (url == null) respond(reply, requestId, type, false, error = "invalid_url")
+                    else {
+                        ApeDownloads.enqueue(url)
+                        respond(reply, requestId, type, true, JSONObject())
                     }
                 }
                 "openBrowser" -> respond(reply, requestId, type, false, error = "unsupported_action")
@@ -854,7 +869,12 @@ class MainActivity : ComponentActivity() {
 
     private fun notice(message: Int) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
+    private val apeDownloadListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (trustedDesktop()) dispatchDesktopEvent("xp:ape-downloaded", JSONObject())
+    }
+
     override fun onDestroy() {
+        ApeDownloads.records(this).unregisterOnSharedPreferenceChangeListener(apeDownloadListener)
         if (::startupVideo.isInitialized) startupVideo.finish(notify = false)
         BrowserPermissionBus.cancel()
         BrowserPermissionBus.launchSystem = null

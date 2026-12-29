@@ -4,56 +4,181 @@
 <title>仙剑奇侠传</title>
 <style>
 *{box-sizing:border-box;user-select:none;touch-action:none}
-body{margin:0;height:100vh;background:#080f10;color:#efe4bd;font:14px sans-serif;display:flex;flex-direction:column;overflow:hidden}
-main{flex:1;min-height:0;display:grid;place-items:center;position:relative;container-type:size}
-canvas{width:min(100cqw,133.33cqh)!important;height:min(75cqw,100cqh)!important;image-rendering:pixelated;outline:0}
-output{position:absolute;max-width:90%;overflow-wrap:anywhere;text-align:center}
-nav{--size:clamp(34px,10vh,52px);display:flex;align-items:center;justify-content:space-between;gap:5px;padding:6px 4%;background:#142727;border-top:1px solid #526c64}
-button{font:inherit;min-width:var(--size);height:var(--size);border:1px solid #719389;border-radius:6px;background:#234740;color:inherit;cursor:pointer}
-button:active,button.held{background:#607f62}
-#enter{background:#dcc790;color:#142727;border-color:#faf0d8}
-.pad{display:grid;grid-template-columns:repeat(3,var(--size));grid-template-rows:repeat(2,calc(var(--size)*.85));gap:3px}
-.pad button{font-size:20px;height:100%;padding:0}
-.pad button:first-child{grid-column:2}.pad button:nth-child(2){grid-column:1}
-@media (min-aspect-ratio: 3/2){nav{position:absolute;inset:auto 0 0;padding:6px;background:none;border:0;pointer-events:none}nav button{pointer-events:auto;opacity:.76}#full{position:fixed;right:6px;top:6px}}
+body{margin:0;background:#080f10;color:#fff9df;font:14px sans-serif;overflow:hidden}
+main,canvas{position:absolute;inset:0;width:100%!important;height:100%!important;outline:0}
+main{display:grid;place-items:center}canvas{image-rendering:pixelated}
+output{position:relative;max-width:90%;overflow-wrap:anywhere;text-align:center;pointer-events:none}
+button,.pad,section{background:#102e32;color:inherit;border:1px solid #f4e5bc;box-shadow:0 2px 6px #0006}
+button{font:inherit;cursor:pointer;padding:0 10px;border-radius:16px;height:32px}
+header{position:absolute;top:6px;right:7px;display:flex;gap:6px;opacity:.76}
+button:active,.held{background:#f8dfa9;color:#0d2e34;opacity:1!important}
+.control{position:absolute;cursor:pointer;border-radius:50%;border-width:2px;display:grid;place-items:center;touch-action:none;-webkit-tap-highlight-color:transparent}
+button.control{padding:0;font-weight:bold}
+#enter{border-color:#ffe3a1;background:#70401d}#enter.held{background:#ffe3a1}
+.pad{padding:var(--inset);grid-template:repeat(3,1fr)/repeat(3,1fr);background:radial-gradient(circle,#294749 35%,#0a1f27)}
+.pad i{font-style:normal;pointer-events:none}.pad i:nth-child(odd){font-size:.82em;color:#d1ede6;transform:scale(.9)}
+.pad i:nth-child(1),.pad i:nth-child(7){translate:21% 0}.pad i:nth-child(3),.pad i:nth-child(9){translate:-21% 0}
+.pad b{width:31%;aspect-ratio:1;background:#729692;border:2px solid #deede0;border-radius:50%;position:absolute;pointer-events:none}
+.pad[data-dir] b{background:#f9d38b;border-color:white}
+section{position:absolute;top:6px;left:50%;transform:translateX(-50%);width:min(458px,97vw);padding:6px 9px;border-radius:12px;font-size:12px}
+section div,section label{display:flex;align-items:center;gap:6px}section div{justify-content:space-between;flex-wrap:wrap}section label{flex:1}section input{min-width:0;width:50px;flex:1;accent-color:#ffda96;margin:0;height:28px}section span{width:34px;text-align:right}
+section button{height:28px}#done{background:#ffe3a1;color:#102e32}
+.edit .control{cursor:move;outline:2px dashed #fff;outline-offset:2px}.edit header{display:none}
 </style>
 <main><canvas id="canvas" tabindex="0"></canvas><output>正在载入仙剑奇侠传…</output></main>
-<nav>
-  <div class="pad"><button data-key="ArrowUp">↑</button><button data-key="ArrowLeft">←</button><button data-key="ArrowDown">↓</button><button data-key="ArrowRight">→</button></div>
-  <button id="full">全屏</button>
-  <button data-key="Escape">菜单</button><button id="enter" data-key="Enter">确定</button>
-</nav>
+<div id="pad" class="pad control" aria-label="八方向摇杆"><i>↖</i><i>↑</i><i>↗</i><i>←</i><i></i><i>→</i><i>↙</i><i>↓</i><i>↘</i><b></b></div>
+<button class="control" id="menu" data-key="Escape">菜单</button>
+<button class="control" id="enter" data-key="Enter">确定</button>
+<header><button id="edit">按键设置</button><button id="full">全屏</button></header>
+<section hidden>
+  <div>拖动摇杆和按键调整位置<button id="restore">重置</button><button id="done">完成</button></div>
+  <div><label>不透明度<input id="opacity" type="range" min="10" max="100"><span></span></label>
+  <label>大小<input id="scale" type="range" min="65" max="160"><span></span></label></div>
+</section>
 <script>
 (() => {
-  const view=document.querySelector('canvas'), info=document.querySelector('output'), full=document.querySelector('#full');
+  const $=selector=>document.querySelector(selector);
+  const view=$('canvas'), info=$('output'), full=$('#full'), pad=$('#pad'), panel=$('section');
   full.onclick=()=>ape.setFullscreen(!ape.fullscreen);
   addEventListener('apechange',()=>{full.textContent=ape.fullscreen?'退出全屏':'全屏';});
-  const codes={ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Enter:13,Escape:27};
-  for(const button of document.querySelectorAll('[data-key]')) {
-    const key=button.dataset.key;
-    function send(down){
-      button.classList.toggle('held',down);
-      view.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{key,code:key,keyCode:codes[key],which:codes[key],bubbles:true,cancelable:true}));
+  const controls=[...document.querySelectorAll('.control')];
+  const defaults=()=>({opacity:58,scale:100,positions:{}});
+  let layout={...defaults(),...ape.state?.controls};
+  const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+  function draw(){
+    const unit=clamp(Math.min(innerWidth,innerHeight)*.31,96,162)*layout.scale/100;
+    const max=Math.min(innerWidth*.47,innerHeight*.68);
+    const size=Math.min(unit,max), margin=8;
+    pad.style.setProperty('--inset',size*.055+'px');
+    for(const node of controls){
+      const d=size*(node===pad?1:node.id==='menu' ? .41 : .5);
+      const width=innerWidth-d-2*margin, height=innerHeight-d-2*margin;
+      const pos=layout.positions[node.id];
+      const x=pos?pos.x*width:node===pad?0:node.id==='menu'?width-size*.54:width;
+      const y=pos?pos.y*height:node.id==='enter'?height-size*.27:height;
+      Object.assign(node.style,{width:d+'px',height:d+'px',left:margin+clamp(x,0,width)+'px',top:margin+clamp(y,36,height)+'px',
+        opacity:layout.opacity/100,fontSize:clamp(d*(node===pad ? .16 : .27),11,28)+'px'});
     }
-    button.onpointerdown=e=>{e.preventDefault();view.focus();button.setPointerCapture(e.pointerId);send(true);};
-    button.onlostpointercapture=()=>send(false);
+    for(const slider of panel.querySelectorAll('input')){
+      slider.value=layout[slider.id];slider.nextElementSibling.textContent=slider.value+'%';
+    }
   }
+  draw();addEventListener('resize',draw);
+  panel.oninput=e=>{layout[e.target.id]=+e.target.value;draw();};
+  $('#restore').onclick=()=>{layout=defaults();draw();};
+  $('#edit').onclick=()=>{reset();panel.hidden=false;document.body.classList.add('edit');};
+  $('#done').onclick=()=>{
+    reset();panel.hidden=true;document.body.classList.remove('edit');
+    ape.save({...ape.state,controls:layout});view.focus();
+  };
+  const codes={ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Enter:13,Escape:27};
+  const pressed=new Map(), fingers=new Map();
+  function send(key,down){
+    view.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{key,code:key,keyCode:codes[key],which:codes[key],bubbles:true,cancelable:true}));
+  }
+  function release(key,immediate=false){
+    const held=pressed.get(key);
+    if(!held)return;
+    clearTimeout(held.timer);
+    // Only stretch the tail of a tap to survive SDL's next keyboard poll.
+    const remaining=held.until-performance.now();
+    if(!immediate && remaining>0){held.timer=setTimeout(()=>release(key,true),remaining);return;}
+    pressed.delete(key);send(key,false);
+  }
+  function press(key){
+    release(key,true);
+    pressed.set(key,{until:performance.now()+85});send(key,true);
+  }
+  const axes=['ArrowRight','ArrowDown','ArrowLeft','ArrowUp'];
+  let sector,turn;
+  function steer(next,immediate=false){
+    if(next===sector)return;
+    clearInterval(turn);
+    for(const key of axes)release(key,immediate || next!==undefined);
+    sector=next;
+    if(next===undefined){delete pad.dataset.dir;pad.lastElementChild.style.transform='';return;}
+    pad.dataset.dir=next;
+    pad.lastElementChild.style.transform='rotate('+next*45+'deg) translateX(80%)';
+    const a=axes[next>>1],b=axes[((next>>1)+1)%4];
+    press(a);
+    // SDLPAL walks one tile axis at a time. Switch axes while a diagonal is held.
+    if(next%2){
+      press(b);
+      let last=b;
+      turn=setInterval(()=>{
+        release(last,true);
+        last=last===a?b:a;
+        if(!pressed.has(last))press(last);
+      },120);
+    }
+  }
+  function move(e){
+    const node=e.currentTarget, finger=fingers.get(node);
+    if(finger?.id!==e.pointerId)return;
+    const r=node.getBoundingClientRect();
+    if(!panel.hidden){
+      const x=clamp((e.clientX-finger.x-8)/(innerWidth-r.width-16),0,1);
+      const y=clamp((e.clientY-finger.y-8)/(innerHeight-r.height-16),0,1);
+      layout.positions[node.id]={x,y};draw();
+    }else if(node===pad){
+      const x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;
+      steer(Math.hypot(x,y)<.075?undefined:(Math.round(Math.atan2(y,x)*4/Math.PI)+8)%8,true);
+    }
+  }
+  function end(e){
+    const node=e.currentTarget;
+    if(fingers.get(node)?.id!==e.pointerId)return;
+    fingers.delete(node);node.classList.remove('held');
+    if(!panel.hidden)return;
+    const cancel=e.type!=='pointerup';
+    if(node===pad)steer(undefined,cancel);else release(node.dataset.key,cancel);
+  }
+  for(const node of controls){
+    node.onpointerdown=e=>{
+      e.preventDefault();
+      if(fingers.has(node))return;
+      const r=node.getBoundingClientRect();
+      fingers.set(node,{id:e.pointerId,x:e.clientX-r.left,y:e.clientY-r.top});
+      node.setPointerCapture(e.pointerId);
+      if(!panel.hidden)return;
+      view.focus({preventScroll:true});
+      if(node===pad)move(e);else{press(node.dataset.key);node.classList.add('held');}
+    };
+    node.onpointermove=move;
+    node.onpointerup=node.onpointercancel=node.onlostpointercapture=end;
+    node.oncontextmenu=e=>e.preventDefault();
+  }
+  function reset(){
+    fingers.clear();steer(undefined,true);
+    for(const key of pressed.keys())release(key,true);
+    controls.forEach(node=>node.classList.remove('held'));
+  }
+  addEventListener('blur',reset);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
   async function unpack(name){
-    const bytes=atob(ape.resources[name]);
+    const value=ape.resources[name];
     delete ape.resources[name];
+    if(value instanceof Blob)return inflate(value);
+    const bytes=atob(value);
     const data=new Uint8Array(bytes.length);
     for(let i=0;i<bytes.length;i++)data[i]=bytes.charCodeAt(i);
-    const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return inflate(new Blob([data]));
+  }
+  async function inflate(blob){
+    const stream=blob.stream().pipeThrough(new DecompressionStream('gzip'));
     return new Uint8Array(await new Response(stream).arrayBuffer());
   }
   function fail(error){info.textContent='游戏启动失败：'+error;console.error(error);}
   async function start(){
     FS.mkdir('/data');
+    FS.writeFile('/data/sdlpal.cfg','EnableAviPlay=1\nEnableKeyRepeat=1\n');
     const names=Object.keys(ape.resources).filter(name=>name.startsWith('data/'));
     for(const [i,name] of names.entries()){
       info.textContent=`正在读取游戏数据 ${i+1} / ${names.length}`;
       FS.writeFile('/'+name,await unpack(name),{canOwn:true});
     }
+    // The original slots are numbered 0–4, while the load menu lists 1–5.
+    if(!ape.saves?.['5.rpg'])FS.writeFile('/data/5.rpg',FS.readFile('/data/0.rpg'));
     for(const [name,bytes] of Object.entries(ape.saves||{})) FS.writeFile('/data/'+name,bytes);
     // The opaque APE frame cannot use IDBFS. Mirror only save slots to the host.
     const sync=FS.syncfs.bind(FS);

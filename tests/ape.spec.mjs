@@ -44,7 +44,7 @@ test('online-only PAL installs from Games and launches from the desktop',async({
   expect((await page.request.get('/apeshop/'+file)).status()).toBe(404);
   await page.route('https://raw.githubusercontent.com/afeimod/winoid/main/apeshop/**',async route=>{
     const path=decodeURIComponent(new URL(route.request().url()).pathname.split('/apeshop/')[1]);
-    expect(['index.json',file]).toContain(path);
+    expect(path==='index.json'||path===file||/^games\/仙剑奇侠传\.ape\.\d+$/.test(path)).toBe(true);
     await route.fulfill({headers:{'access-control-allow-origin':'*'},path:'apeshop/'+path});
   });
   await page.evaluate(()=>{XP.launch('apeshop')});
@@ -62,16 +62,48 @@ test('online-only PAL installs from Games and launches from the desktop',async({
     window.keys=[];
     for(const type of ['keydown','keyup'])c.addEventListener(type,e=>keys.push(e.code+':'+type),true);
   });
-  await frame.locator('#enter').click({delay:150});
+  const playing=()=>canvas.evaluate(()=>FS.streams.filter(Boolean).find(s=>s.path.endsWith('.avi'))?.path);
+  await expect.poll(playing).toBe('/data/1.avi');
+  expect(await canvas.evaluate(c=>{
+    const r=c.getBoundingClientRect();
+    const slot=n=>new DataView(FS.readFile('/data/'+n+'.rpg').buffer).getUint16(0,true);
+    return [r.width===innerWidth,r.height===innerHeight,[0,1,2,3,4,5].map(slot),
+      [1,2,3,4,5,6].every(n=>FS.stat('/data/'+n+'.avi').size>1000000)];
+  })).toEqual([true,true,[19,49,75,82,89,19],true]);
+  await frame.locator('#enter').click();
   const colors=()=>canvas.evaluate(c=>{
     const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
     return new Set(new Uint32Array(data.buffer)).size;
   });
   await expect.poll(colors,{timeout:25000}).toBeGreaterThan(50);
-  expect(await canvas.evaluate(()=>keys)).toEqual(['Enter:keydown','Enter:keyup']);
+  await expect.poll(()=>canvas.evaluate(()=>keys)).toEqual(['Enter:keydown','Enter:keyup']);
+  await expect.poll(playing).toBe('/data/2.avi');
   await frame.locator('#full').click();
   await expect(frame.locator('#full')).toHaveText('退出全屏');
   await page.screenshot({path:testInfo.outputPath('pal-full.png')});
+  const pad=frame.locator('.pad');
+  const before=await pad.boundingBox();
+  await frame.locator('#edit').click();
+  await frame.locator('#opacity').fill('36');
+  await frame.locator('#scale').fill('115');
+  await page.mouse.move(before.x+56,before.y+62);await page.mouse.down();
+  await page.mouse.move(before.x+156,before.y-18);await page.mouse.up();
+  await frame.locator('#done').click();
+  await expect(pad).toHaveCSS('opacity','0.36');
+  const after=await pad.boundingBox();
+  expect(after.width).toBeGreaterThan(before.width);
+  expect(after.x).toBeGreaterThan(before.x+80);
+  expect(await canvas.evaluate(()=>keys)).toEqual(['Enter:keydown','Enter:keyup']);
+  // A single drag visits all eight sectors. The first down fires before any release.
+  for(let i=0;i<8;i++){
+    const a=i*Math.PI/4;
+    await page.mouse.move(after.x+after.width*(.5+.35*Math.cos(a)),after.y+after.height*(.5+.35*Math.sin(a)));
+    if(i===0){await page.mouse.down();expect(await canvas.evaluate(()=>keys.at(-1))).toBe('ArrowRight:keydown');}
+    await expect(pad).toHaveAttribute('data-dir',String(i));
+  }
+  await page.mouse.up();
+  await expect(pad).not.toHaveAttribute('data-dir',/./);
+  await expect.poll(()=>canvas.evaluate(()=>keys.reduce((n,event)=>n+(event.endsWith('keydown')?1:-1),0))).toBe(0);
   await canvas.evaluate(()=>{
     FS.writeFile('/data/5.rpg',new Uint8Array([1,2,3]));
     FS.syncfs(false,()=>{});
@@ -88,6 +120,8 @@ test('online-only PAL installs from Games and launches from the desktop',async({
   await page.locator(icon('winoid.pal')).dblclick();
   await expect(frame.locator('output')).toHaveText('',{timeout:15000});
   expect(await canvas.evaluate(()=>Array.from(FS.readFile('/data/5.rpg')))).toEqual([1,2,3]);
+  await expect(pad).toHaveCSS('opacity','0.36');
+  expect(await pad.evaluate(p=>p.offsetLeft)).toBeGreaterThan(25);
   await page.evaluate(()=>{XP.launch('apeshop')});
   await shop.getByText('Installed',{exact:true}).click();
   await shop.getByText('Uninstall',{exact:true}).click();
@@ -196,6 +230,38 @@ test('offline shop installs clock, widget survives reload and uninstall',async({
 
 test.describe('touch APE controls',()=>{
   test.use({hasTouch:true,viewport:{width:390,height:730}});
+  test('PAL allows simultaneous steering and action, cancellation and instant taps',async({page})=>{
+    const source=await readFile('examples/ape/pal/index.html','utf8');
+    const pkg={...JSON.parse(clock),id:'winoid.pal',html:source.replace('boot().catch(fail);', 'window.events=[];for(const t of ["keydown","keyup"])view.addEventListener(t,e=>events.push([e.code,t]));')};
+    await page.evaluate(raw=>{XP.ape.install(raw)},JSON.stringify(pkg));
+    await confirm(page);
+    await expect(page.locator(icon(pkg.id))).toBeAttached();
+    await page.evaluate(()=>{XP.launch('ape-winoid.pal')});
+    const frame=page.frameLocator(app(pkg.id)),pad=frame.locator('#pad'),enter=frame.locator('#enter');
+    const session=await page.context().newCDPSession(page);
+    const touch=(type,touchPoints)=>session.send('Input.dispatchTouchEvent',{type,touchPoints});
+    const point=async(node,id,x=.5,y=.5)=>{
+      const box=await node.boundingBox();return {x:box.x+box.width*x,y:box.y+box.height*y,id};
+    };
+    await expect(enter).toBeVisible();
+    const right=await point(pad,1,.82),confirmPoint=await point(enter,2);
+    const keys=()=>pad.evaluate(()=>window.events);
+    await touch('touchStart',[right]);
+    await expect.poll(keys).toEqual([['ArrowRight','keydown']]);
+    await touch('touchStart',[right,confirmPoint]);
+    await expect.poll(keys).toEqual([['ArrowRight','keydown'],['Enter','keydown']]);
+    await touch('touchMove',[await point(pad,1,.76,.24),confirmPoint]);
+    await expect(pad).toHaveAttribute('data-dir','7');
+    await expect(enter).toHaveClass(/held/);
+    await touch('touchCancel',[]);
+    await expect(enter).not.toHaveClass(/held/);
+    await expect(pad).not.toHaveAttribute('data-dir',/./);
+    for(const key of ['ArrowUp','ArrowRight','Enter']){
+      expect((await keys()).filter(e=>e[0]===key).at(-1)).toEqual([key,'keyup']);
+    }
+    await frame.locator('#menu').tap();
+    await expect.poll(async()=>(await keys()).slice(-2)).toEqual([['Escape','keydown'],['Escape','keyup']]);
+  });
   test('legacy HTML pickers stay inside the frame and Back dismisses the menu',async({page})=>{
     const pkg={...JSON.parse(clock),id:'demo.controls',html:`<select onchange="document.querySelector('output').textContent=this.value"><option>A</option><option disabled>B</option><option>C</option></select><input type="color"><output></output>`};
     await page.evaluate(raw=>{XP.ape.install(raw)},JSON.stringify(pkg));
@@ -367,4 +433,72 @@ test('GitHub listing, invalid packages, cancellation and custom JS isolation',as
   const game=page.frameLocator(app(custom.id));
   await expect(game.locator('body')).toHaveAttribute('data-isolated','yes');
   await game.locator('button').click();await expect(game.locator('button')).toHaveText('1');
+});
+
+test('LinBrowser handles share pages and direct APE downloads, then the store reads the completed file',async({page})=>{
+  await page.setViewportSize({width:410,height:780});
+  const requests=[];
+  let complete=false;
+  await page.route('**/ape-downloads/*',route=>{
+    expect(route.request().headers()['x-winoid-ape']).toBe('1');
+    const path=route.request().url().split('/').pop();
+    requests.push(path);
+    if(path==='list') return route.fulfill({json:complete?[{name:'时钟.ape',id:'saved-id',size:Buffer.byteLength(clock),time:Date.now()}]:[]});
+    return route.fulfill({body:clock});
+  });
+  await page.evaluate(()=>{
+    window.nativeCalls=[];
+    XP.nativeAvailable=true;
+    XP.browserPost=()=>true;
+    XP.browserRequest=async(type,fields)=>{
+      nativeCalls.push([type,fields.action,fields.url]);
+      if(fields.action==='attach')return {mode:'reference',sessionId:'test',tabs:[]};
+      return {};
+    };
+    XP.launch('apeshop');
+  });
+  const shop=page.locator('.ape-shop');
+  const link=async(url,action)=>{
+    await shop.getByText('Download link',{exact:true}).click();
+    const dialog=page.getByRole('dialog');
+    await dialog.locator('input').fill(url);
+    await dialog.getByText(action,{exact:true}).click();
+  };
+  await link('https://cloud.example/share?id=7','Open link');
+  await expect.poll(()=>page.evaluate(()=>nativeCalls)).toContainEqual(['browser','navigate','https://cloud.example/share?id=7']);
+  await page.evaluate(()=>{XP.getWindow('iexplore').close(true)});
+  await link('file:///private','Direct download');
+  await expect(page.getByRole('dialog')).toContainText('valid HTTP');
+  await page.getByRole('dialog').getByText('OK').click();
+  await link('https://cdn.example/file.ape?part=ab','Direct download');
+  expect(await page.evaluate(()=>nativeCalls.filter(([type])=>type==='apeDownload').map(row=>row[2]))).toEqual(['https://cdn.example/file.ape?part=ab']);
+  await expect(shop.locator('article')).toHaveCount(0);
+  complete=true;
+  await page.evaluate(()=>dispatchEvent(new Event('xp:ape-downloaded')));
+  await expect(shop.locator('article')).toContainText('时钟.ape');
+  await shop.locator('article').getByText('Install',{exact:true}).click();
+  await expect(page.getByRole('dialog')).toContainText('LinBrowser · 时钟.ape');
+  expect(requests.at(-1)).toBe('saved-id');
+  await expect(page.locator(icon('winoid.clock'))).toHaveCount(0);
+  await confirm(page);
+  await expect(page.locator(icon('winoid.clock'))).toBeAttached();
+});
+
+test('local APE2 rejects missing or extra blocks and accepts binary data',async({page})=>{
+  const pkg={...JSON.parse(clock),format:'ape/2',blocks:[{name:'data',size:3}],html:'<p></p><script>ape.resources.data.arrayBuffer().then(b=>document.querySelector("p").textContent=Array.from(new Uint8Array(b)))</script>'};
+  const header=Buffer.from(JSON.stringify(pkg)), prefix=Buffer.alloc(8);
+  prefix.write('APE2');prefix.writeUInt32LE(header.length,4);
+  await page.evaluate(()=>{XP.launch('apeshop')});
+  for(const size of [2,4,3]){
+    const buffer=Buffer.concat([prefix,header,Buffer.from([0,128,255,1]).subarray(0,size)]);
+    await page.locator('.ape-shop input[type=file]').setInputFiles({name:'中文.ape',mimeType:'application/octet-stream',buffer});
+    if(size!==3){
+      await expect(page.getByRole('dialog')).toContainText('Invalid APE');
+      await page.getByRole('dialog').getByText('OK').click();
+    }
+  }
+  await confirm(page);
+  await expect(page.locator(icon(pkg.id))).toBeAttached();
+  await page.evaluate(id=>{XP.launch('ape-'+id)},pkg.id);
+  await expect(page.frameLocator(app(pkg.id)).locator('p')).toHaveText('0,128,255');
 });
