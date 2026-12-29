@@ -1,5 +1,9 @@
 import {test,expect} from '@playwright/test';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdir,mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {indexShop} from '../tools/index-ape.mjs';
 
 const clock = await readFile('apeshop/widgets/winoid.clock.ape','utf8');
 const html = await readFile('apeshop/tools/winoid.html.ape','utf8');
@@ -122,6 +126,44 @@ test('online-only PAL installs from Games and launches from the desktop',async({
   expect(await canvas.evaluate(()=>Array.from(FS.readFile('/data/5.rpg')))).toEqual([1,2,3]);
   await expect(pad).toHaveCSS('opacity','0.36');
   expect(await pad.evaluate(p=>p.offsetLeft)).toBeGreaterThan(25);
+  // Read the actual engine's highlighted title and save panel, independent of canvas size.
+  const menu=()=>canvas.evaluate(c=>{
+    const context=c.getContext('2d');
+    function fraction(x,y,w,h,match){
+      const pixels=context.getImageData(x*c.width,y*c.height,w*c.width,h*c.height).data;
+      let count=0;
+      for(let i=0;i<pixels.length;i+=4)if(match(pixels[i],pixels[i+1],pixels[i+2]))count++;
+      return count*4/pixels.length;
+    }
+    const yellow=(r,g,b)=>r>145 && g>105 && b<r*.58;
+    if(fraction(.63,.07,.27,.12,(r,g,b)=>r>90 && g>90 && b>70)>.7)return 'slots';
+    if(fraction(.39,.475,.2,.08,yellow)>.18)return 'new';
+    if(fraction(.39,.56,.2,.08,yellow)>.18)return 'load';
+  });
+  await expect.poll(playing).toBe('/data/1.avi');
+  await frame.locator('#enter').click();
+  await expect.poll(playing,{timeout:15000}).toBe('/data/2.avi');
+  await frame.locator('#enter').click();
+  await expect.poll(menu,{timeout:15000}).toBe('new');
+  const box=await pad.boundingBox();
+  await pad.click({position:{x:box.width*.5,y:box.height*.82}});
+  await expect.poll(menu).toBe('load');
+  await frame.locator('#enter').click();
+  await expect.poll(menu).toBe('slots');
+  await frame.locator('#edit').click();
+  await frame.locator('#hide').click();
+  await frame.locator('#done').click();
+  await expect(pad).toBeHidden();
+  const tap=androidKey=>page.evaluate(androidKey=>{
+    for(const type of ['down','up'])XP.desktopInput({action:'key',type,androidKey,apeTarget:'ape-winoid.pal'});
+  },androidKey);
+  // Cancelling the slot chooser resets the title menu to its first row.
+  await tap('K');await expect.poll(menu).toBe('new');
+  await tap('S');await expect.poll(menu).toBe('load');
+  await tap('W');await expect.poll(menu).toBe('new');
+  await tap('DPAD_DOWN');await expect.poll(menu).toBe('load');
+  await tap('J');await expect.poll(menu).toBe('slots');
+  await page.screenshot({path:testInfo.outputPath('pal-floating-input.png')});
   await page.evaluate(()=>{XP.launch('apeshop')});
   await shop.getByText('Installed',{exact:true}).click();
   await shop.getByText('Uninstall',{exact:true}).click();
@@ -261,6 +303,17 @@ test.describe('touch APE controls',()=>{
     }
     await frame.locator('#menu').tap();
     await expect.poll(async()=>(await keys()).slice(-2)).toEqual([['Escape','keydown'],['Escape','keyup']]);
+    await frame.locator('#edit').tap();await frame.locator('#hide').tap();await frame.locator('#done').tap();
+    await expect(enter).toBeHidden();
+    await expect.poll(()=>page.evaluate(()=>XP.getSetting('ape.state.winoid.pal')?.controls.hidden)).toBe(true);
+    await page.evaluate(()=>{XP.activeWindow.close();XP.launch('ape-winoid.pal')});
+    await expect(frame.locator('#edit')).toBeVisible();await expect(pad).toBeHidden();
+    await page.evaluate(()=>{
+      for(let i=0;i<2;i++)for(const type of ['down','up'])XP.desktopInput({action:'key',type,androidKey:'J',apeTarget:'ape-winoid.pal'});
+    });
+    await expect.poll(keys).toEqual([['Enter','keydown'],['Enter','keyup'],['Enter','keydown'],['Enter','keyup']]);
+    await frame.locator('#edit').tap();await frame.locator('#hide').tap();await frame.locator('#done').tap();
+    await expect(pad).toBeVisible();
   });
   test('legacy HTML pickers stay inside the frame and Back dismisses the menu',async({page})=>{
     const pkg={...JSON.parse(clock),id:'demo.controls',html:`<select onchange="document.querySelector('output').textContent=this.value"><option>A</option><option disabled>B</option><option>C</option></select><input type="color"><output></output>`};
@@ -501,4 +554,95 @@ test('local APE2 rejects missing or extra blocks and accepts binary data',async(
   await expect(page.locator(icon(pkg.id))).toBeAttached();
   await page.evaluate(id=>{XP.launch('ape-'+id)},pkg.id);
   await expect(page.frameLocator(app(pkg.id)).locator('p')).toHaveText('0,128,255');
+});
+
+test('document provider can stream an APE without a known total size',async({page})=>{
+  await page.evaluate(base64=>{
+    const binary=atob(base64);
+    XP.storage.read=async({session,apeOffset})=>{
+      const part=binary.slice(apeOffset,apeOffset+4096);
+      return {session,encoding:'base64',more:apeOffset+part.length<binary.length,base64:btoa(part)};
+    };
+    XP.openPhoneStorageEntry('tree',{id:'saved',name:'file.ape',kind:'file'});
+  },Buffer.from(clock).toString('base64'));
+  await confirm(page);
+  await expect(page.locator(icon('winoid.clock'))).toBeAttached();
+});
+
+test('floating input follows the active APE and releases held keys on window changes',async({page})=>{
+  for(const id of ['demo.one','demo.two']){
+    const pkg={...JSON.parse(clock),id,html:'<canvas></canvas><textarea></textarea><script>window.events=[];for(const t of ["keydown","keyup"])addEventListener(t,e=>events.push([t,e.key,e.code,e.keyCode,e.target.tagName]))</script>'};
+    await page.evaluate(raw=>{XP.ape.install(raw)},JSON.stringify(pkg));await confirm(page);
+    await expect(page.locator(icon(id))).toBeAttached();
+    await page.evaluate(id=>{XP.launch('ape-'+id)},id);
+    await expect(page.frameLocator(app(id)).locator('canvas')).toBeVisible();
+  }
+  const events=id=>page.frameLocator(app(id)).locator('canvas').evaluate(()=>window.events);
+  const send=(id,type,androidKey)=>page.evaluate(({id,type,androidKey})=>XP.desktopInput({action:'key',type,androidKey,apeTarget:'ape-'+id}),{id,type,androidKey});
+  await send('demo.two','down','DPAD_RIGHT');
+  await expect.poll(()=>events('demo.two')).toEqual([['keydown','ArrowRight','ArrowRight',39,'CANVAS']]);
+  await page.evaluate(()=>XP.getWindow('ape-demo.one').focus());
+  await expect.poll(()=>events('demo.two')).toHaveLength(2);
+  expect((await events('demo.two'))[1][0]).toBe('keyup');
+  expect(await send('demo.two','up','DPAD_RIGHT')).toBe(false);
+  await send('demo.one','down','J');await send('demo.one','up','J');
+  await expect.poll(()=>events('demo.one')).toEqual([['keydown','j','KeyJ',74,'CANVAS'],['keyup','j','KeyJ',74,'CANVAS']]);
+  const area=page.frameLocator(app('demo.one')).locator('textarea');
+  await area.focus();
+  await page.evaluate(()=>XP.desktopInput({action:'text',text:'粘贴测试'}));
+  await expect(area).toHaveValue('粘贴测试');
+  await page.evaluate(()=>XP.activeWindow.minimize());
+  expect(await send('demo.one','down','J')).toBe(false);
+  expect(await events('demo.two')).toHaveLength(2);
+});
+
+test('link-only games and software are indexed, open LinBrowser and verify direct downloads',async({page})=>{
+  const dir=await mkdtemp(join(tmpdir(),'ape-index-'));
+  const game={id:'demo.remote',name:'Cloud game',version:'2.0',description:'Game',shareUrl:'https://cloud.example/share?q=1',shareCode:'5689'};
+  const {id,name,version,description}=JSON.parse(clock);
+  const tool={id,name,version,description,downloadUrl:'https://cdn.example/get?id=123',sha256:createHash('sha256').update(clock).digest('hex')};
+  let catalog;
+  try{
+    for(const [category,app] of [['games',game],['tools',tool]]){
+      await mkdir(join(dir,category));
+      await writeFile(join(dir,category,'app.link.json'),JSON.stringify(app));
+    }
+    expect(await indexShop(dir)).toBe(2);
+    catalog=JSON.parse(await readFile(join(dir,'index.json'),'utf8'));
+    expect(JSON.parse(await readFile(join(dir,'bundled.json'),'utf8'))).toEqual(catalog);
+    for(const url of ['file:///data','https://u:p@invalid.example/','javascript:alert(1)','https://appassets.androidplatform.net/']){
+      await writeFile(join(dir,'games','app.link.json'),JSON.stringify({...game,shareUrl:url}));
+      await expect(indexShop(dir)).rejects.toThrow(/URL/);
+    }
+  }finally{await rm(dir,{recursive:true,force:true});}
+  await page.route('https://raw.githubusercontent.com/afeimod/winoid/main/apeshop/index.json',r=>r.fulfill({json:catalog,headers:{'access-control-allow-origin':'*'}}));
+  let data=clock+' ',listing;
+  await page.route('**/ape-downloads/*',route=>route.request().url().endsWith('/list')?
+    route.fulfill({json:listing?[{id:'test',name:'app.ape',time:Date.now(),size:Buffer.byteLength(data),expected:listing}]:[]}):route.fulfill({body:data}));
+  await page.evaluate(()=>{
+    XP.nativeAvailable=true;window.calls=[];
+    XP.openBrowser=url=>calls.push(['share',url]);
+    XP.browserRequest=async(type,args)=>{calls.push([type,args]);};
+    XP.launch('apeshop');
+  });
+  const shop=page.locator('.ape-shop');
+  await shop.getByText('Games',{exact:true}).click();
+  await expect(shop.locator('article')).toContainText('5689');
+  await shop.getByText('Cloud download').click();
+  expect(await page.evaluate(()=>calls[0])).toEqual(['share',game.shareUrl]);
+  await shop.getByText('Discover',{exact:true}).click();await shop.getByText('Tools',{exact:true}).click();
+  await shop.getByText('Direct download').click();
+  expect(await page.evaluate(()=>calls[1])).toEqual(['apeDownload',{url:tool.downloadUrl,expected:{id,version,sha256:tool.sha256}}]);
+  listing=await page.evaluate(()=>calls[1][1].expected);
+  for(const valid of [false,true]){
+    if(valid)data=clock;
+    await page.evaluate(()=>dispatchEvent(new Event('xp:ape-downloaded')));
+    await expect(shop.locator('article')).toHaveCount(1);
+    await shop.locator('article').getByText('Install',{exact:true}).click();
+    if(!valid){
+      await expect(page.getByRole('dialog')).toContainText('Invalid APE');
+      await page.getByRole('dialog').getByText('OK').click();
+    }
+  }
+  await confirm(page);await expect(page.locator(icon(id))).toBeAttached();
 });

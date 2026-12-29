@@ -15,19 +15,20 @@ import java.util.UUID
 internal object ApeDownloads {
     fun records(ctx: Context): SharedPreferences = ctx.getSharedPreferences("ape-downloads", Context.MODE_PRIVATE)
 
-    fun enqueue(url: String) {
+    fun enqueue(url: String, expected: JSONObject?) {
         val suggested = BrowserDownloads.parseFilename(null, url, null)
         val name = if (suggested.endsWith(".ape", true)) suggested else suggested.take(116) + ".ape"
-        AppDownloader.enqueue(AppDownloader.Job(url, name, "application/octet-stream", null, null, null))
+        AppDownloader.enqueue(AppDownloader.Job(url, name, "application/octet-stream", null, null, null, apeListing = expected?.toString()))
     }
 
-    fun completed(ctx: Context, saved: AppDownloader.Saved, size: Long) {
+    fun completed(ctx: Context, saved: AppDownloader.Saved, size: Long, listing: String? = null) {
         val name = saved.display.substringAfterLast('/')
         if (!name.endsWith(".ape", true) || size <= 0) return
         val id = UUID.randomUUID().toString()
         val record = JSONObject().put("id", id).put("name", name).put("size", size)
             .put("time", System.currentTimeMillis()).put("path", saved.file?.absolutePath)
             .put("uri", saved.uri?.toString())
+        if (listing != null) record.put("expected", JSONObject(listing))
         records(ctx).edit().putString(id, record.toString()).apply()
     }
 

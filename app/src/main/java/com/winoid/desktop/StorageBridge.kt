@@ -350,13 +350,27 @@ internal class StorageBridge(
         val entry = queryEntry(selected.uri, selected.id)
         if (entry.directory) throw Failure("is_directory")
         val maximum = integer(message, "maxBytes", MAX_READ_BYTES, 1, MAX_READ_BYTES)
-        if (entry.size != null && entry.size > maximum) throw Failure("file_too_large")
+        val chunked = message.has("apeOffset") && entry.name.endsWith(".ape", ignoreCase = true)
+        val offset = if (chunked) {
+            val value = message.opt("apeOffset") as? Number ?: throw Failure("invalid_request")
+            value.toLong().also {
+                if (it < 0 || value.toDouble() != it.toDouble() || (entry.size != null && it > entry.size)) throw Failure("invalid_request")
+            }
+        } else 0L
+        if (!chunked && entry.size != null && entry.size > maximum) throw Failure("file_too_large")
+        var more = false
         val bytes = activity.contentResolver.openInputStream(entry.uri)?.use { input ->
+            if (chunked) skipFully(input, offset)
             val output = ByteArrayOutputStream(minOf(entry.size ?: 8192L, maximum.toLong()).toInt())
             val buffer = ByteArray(8192)
             while (true) {
                 if (Thread.currentThread().isInterrupted) throw Failure("storage_unavailable")
-                val count = input.read(buffer)
+                if (chunked && output.size() == maximum) {
+                    // Providers may omit the file size. Probe one byte before closing this stream.
+                    if (entry.size == null) more = input.read() != -1
+                    break
+                }
+                val count = input.read(buffer, 0, if (chunked) minOf(buffer.size, maximum - output.size()) else buffer.size)
                 if (count < 0) break
                 if (output.size() + count > maximum) throw Failure("file_too_large")
                 output.write(buffer, 0, count)
@@ -366,6 +380,9 @@ internal class StorageBridge(
         return JSONObject().apply {
             put("session", current.session)
             put("entry", entry.json())
+            if (chunked) {
+                if (entry.size != null) put("totalBytes", entry.size) else put("more", more)
+            }
             put("encoding", "base64")
             put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP))
             put("bytes", bytes.size)

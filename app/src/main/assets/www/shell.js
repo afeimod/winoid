@@ -62,13 +62,14 @@
     if (XP.win12?.active) win.task.scrollIntoView({block:'nearest',inline:'nearest'});
     if (win.minimized) { win.minimized = false; win.el.hidden = false; }
     activeId = win.id;
+    XP.syncDesktopInput?.();
     syncTaskbar();
     win.el.style.zIndex = ++zIndex;
     windows.forEach(item => { const active = item.id === activeId; item.el.classList.toggle('inactive', !active); item.task.classList.toggle('active', active); item.task.setAttribute('aria-selected', String(active)); });
   }
   function pickNextWindow() {
     const visible = [...windows.values()].filter(w => !w.minimized).sort((a,b) => +b.el.style.zIndex - +a.el.style.zIndex);
-    if (visible.length) focusWindow(visible[0]); else activeId = null;
+    if (visible.length) focusWindow(visible[0]); else {activeId = null;XP.syncDesktopInput?.();}
   }
   function setGeometry(win, box) {
     Object.assign(win.box, box);
@@ -375,7 +376,7 @@
       button.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();deselectAll();selected.add(entry.id);button.classList.add('selected');if(XP.shortcuts?.context){XP.shortcuts.context(entry,event);return;}const items=[{label:t('打开','Open'),icon:entry.icon,action:()=>activateDesktop(entry)},{separator:true}];if(entry.id==='recycle')items.push({label:t('清空回收站','Empty Recycle Bin'),action:emptyRecycle});if(entry.file)items.push({label:t('剪切','Cut'),action:()=>XP.copyFiles?.([entry.id],true)},{label:t('复制','Copy'),action:()=>XP.copyFiles?.([entry.id],false)},{label:t('重命名','Rename'),action:()=>renameDesktop(entry)},{label:t('删除','Delete'),action:()=>removeDesktop(entry)});items.push({label:t('属性','Properties'),action:()=>entry.file?dialog({title:t('属性','Properties'),message:XP.fs.displayName(entry.id)+'\n'+XP.fs.path(entry.id)+'\n'+t('修改时间：','Modified: ')+new Date(XP.fs.get(entry.id).modified).toLocaleString(lang)}):XP.launch(entry.id==='computer'?'winver':entry.id==='recycle'?'explorer':'display',entry.args)});showContextMenu(event.clientX,event.clientY,items);});desktop.append(button);
     });
   }
-  desktop.addEventListener('pointerdown',event=>{if(event.target!==desktop||event.button!==0)return;deselectAll();closeStartMenu();hideContextMenu();trayPopup.hidden=true;activeId=null;windows.forEach(w=>{w.el.classList.add('inactive');w.task.classList.remove('active');});desktop.focus();drag={type:'selection',start:localPoint(event),pointerId:event.pointerId};});
+  desktop.addEventListener('pointerdown',event=>{if(event.target!==desktop||event.button!==0)return;deselectAll();closeStartMenu();hideContextMenu();trayPopup.hidden=true;activeId=null;XP.syncDesktopInput?.();windows.forEach(w=>{w.el.classList.add('inactive');w.task.classList.remove('active');});desktop.focus();drag={type:'selection',start:localPoint(event),pointerId:event.pointerId};});
   desktop.addEventListener('contextmenu',desktopMenu);
   desktop.addEventListener('keydown',event=>{const icons=[...desktop.querySelectorAll('.desktop-icon')];if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Enter'].includes(event.key))return;event.preventDefault();let index=icons.findIndex(el=>selected.has(el.dataset.id));if(event.key==='Enter'){if(index>=0){const e=getDesktopEntries()[index];activateDesktop(e);}return;}index=clamp((index<0?0:index)+(event.key==='ArrowDown'||event.key==='ArrowRight'?1:-1),0,icons.length-1);deselectAll();selected.add(icons[index].dataset.id);icons[index].classList.add('selected');icons[index].focus();});
 
@@ -725,6 +726,13 @@
       const gestureId=Number(payload.gestureId)||0;if(type!=='touchstart'&&gestureId>0&&touchState?.gestureId>0&&gestureId!==touchState.gestureId)return false;
       const touches=contacts(payload.points),changed=contacts(payload.changed),event=new TouchEvent(type,{bubbles:true,cancelable:true,touches,targetTouches:touches,changedTouches:changed});Object.defineProperty(event,'trackpadGestureId',{value:gestureId});screen.dispatchEvent(event);return true;
     }
+    if(['text','edit','key'].includes(payload.action)){
+      const win=apeInputWindow();
+      if(payload.apeTarget && win?.id!==payload.apeTarget)return false;
+      if(payload.androidKey)payload=XP.ape.normalizeKey(payload);
+      const shortcut=payload.key==='Meta'||payload.metaKey||payload.altKey&&['F4','Tab'].includes(payload.key)||payload.ctrlKey&&payload.key==='Escape';
+      if(!shortcut && XP.ape?.input(win,payload))return true;
+    }
     if(payload.action==='text'||payload.action==='edit'){
       const target=document.activeElement;
       if(!target?.matches('input,textarea,[contenteditable]'))return false;
@@ -781,12 +789,18 @@
   };
   if(window.WinoidNative){window.WinoidNative.onmessage=event=>{try{const response=JSON.parse(event.data);if(nativeRequests.has(response.requestId)){const pending=nativeRequests.get(response.requestId);nativeRequests.delete(response.requestId);clearTimeout(pending.timer);if(response.ok)pending.resolve(response.data??response);else pending.reject(Object.assign(new Error(response.error||response.message||'Android action failed'),{code:response.error||'native_error',response}));}if(response.type==='getDeviceInfo'&&response.ok)XP.deviceInfo=response.data;if(response.ok&&response.type==='exportFile')notify(t('文件已导出','File Exported'),response.data?.name||'');if(!response.ok&&response.error!=='cancelled'&&!['wirelessDebug','appWindow','appWindowInput','appWindowLayout'].includes(response.type))notify(t('Android 系统','Android System'),response.error||t('无法执行操作','Action unavailable'));}catch{}};nativeMessage({type:'getDeviceInfo',requestId:'startup'});}
   let lastInputState='';
+  function apeInputWindow(){
+    const win=XP.activeWindow;
+    if(win && !win.minimized && !drag?.menuSizing && startMenu.hidden && trayPopup.hidden && contextMenu.hidden && $('#session-overlay').hidden)return win;
+  }
   function syncDesktopInput(){
     const active=XP.activeWindow,body=!drag?.menuSizing&&active&&!active.minimized?active.body:null;
     const appSessionId=body?.querySelector('.android-window-app')?.dataset.appSessionId||'';
     const linuxRoot=body?.querySelector('.linux-app'),linuxSessionId=linuxRoot?.dataset.linuxSessionId||'',linuxKind=linuxRoot?.dataset.linuxKind||'';
     const target=linuxSessionId?'linux':appSessionId?'appWindow':body?.querySelector('.app-ie-reference')?'browser':'desktop';
     const state={type:'desktopInput',action:'state',target,appSessionId,linuxSessionId,linuxKind,viewport:{width:innerWidth,height:innerHeight},cursor:XP.cursorState(),mouseControlMode:getSetting('inputMode','direct')==='trackpad'?'trackpad':'touch',mouseCursorEnabled:getSetting('mouseCursorEnabled',true)};
+    const apeTarget=XP.ape?.syncInput(apeInputWindow());
+    if(apeTarget)state.apeTarget=apeTarget;
     if(state.mouseControlMode==='trackpad' && active?.id==='ape-winoid.pal' && body){
       const rect=body.querySelector('.ape-frame')?.getBoundingClientRect();
       if(rect)state.gameTouch={left:rect.left,top:rect.top,right:rect.right,bottom:rect.bottom};

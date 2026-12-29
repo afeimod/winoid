@@ -116,7 +116,8 @@ object AppDownloader {
         val cookie: String?,
         val referer: String?,
         /** 落盘子目录（空 = Download 根；嗅探批量 = Sniffer/<host>/<dir>）。 */
-        val subdir: String = ""
+        val subdir: String = "",
+        val apeListing: String? = null
     )
 
     /** Allocate the public handle before entering the worker queue. */
@@ -191,6 +192,9 @@ object AppDownloader {
                         ?: job.mime?.takeUnless { it.equals("application/octet-stream", true) }
                         ?: BrowserDownloads.mimeForUrl(job.url)
                     val filename = BrowserDownloads.ensureExtension(job.filename, mime, conn.getHeaderField("Content-Disposition"), job.url)
+                    if (filename.endsWith(".ape", true) && responseMime.equals("text/html", true)) {
+                        throw IllegalStateException("链接返回了网页，请在 LinBrowser 中打开分享页后下载")
+                    }
                     updateTask(id) { it.copy(filename = filename, totalBytes = total, status = Status.DOWNLOADING) }
                     var done = 0L
                     conn.inputStream.use { ins: InputStream ->
@@ -222,7 +226,7 @@ object AppDownloader {
                         finishTask(id, Status.FAILED, "存储不可用")
                         runCatching { notifyFailed(nm, id, filename, "存储不可用") }
                     } else {
-                        com.winoid.desktop.ApeDownloads.completed(ctx, saved, done)
+                        com.winoid.desktop.ApeDownloads.completed(ctx, saved, done, job.apeListing)
                         finishTask(id, Status.COMPLETED, destination = saved.display)
                         runCatching { notifyDone(nm, id, filename, saved) }
                     }

@@ -23,6 +23,8 @@ button.control{padding:0;font-weight:bold}
 section{position:absolute;top:6px;left:50%;transform:translateX(-50%);width:min(458px,97vw);padding:6px 9px;border-radius:12px;font-size:12px}
 section div,section label{display:flex;align-items:center;gap:6px}section div{justify-content:space-between;flex-wrap:wrap}section label{flex:1}section input{min-width:0;width:50px;flex:1;accent-color:#ffda96;margin:0;height:28px}section span{width:34px;text-align:right}
 section button{height:28px}#done{background:#ffe3a1;color:#102e32}
+.hide-controls .control{display:none}
+#hide[aria-pressed=true]{background:#ffe3a1;color:#102e32}
 .edit .control{cursor:move;outline:2px dashed #fff;outline-offset:2px}.edit header{display:none}
 </style>
 <main><canvas id="canvas" tabindex="0"></canvas><output>正在载入仙剑奇侠传…</output></main>
@@ -31,7 +33,7 @@ section button{height:28px}#done{background:#ffe3a1;color:#102e32}
 <button class="control" id="enter" data-key="Enter">确定</button>
 <header><button id="edit">按键设置</button><button id="full">全屏</button></header>
 <section hidden>
-  <div>拖动摇杆和按键调整位置<button id="restore">重置</button><button id="done">完成</button></div>
+  <div>拖动摇杆和按键调整位置<button id="hide" aria-pressed="false">隐藏按键</button><button id="restore">重置</button><button id="done">完成</button></div>
   <div><label>不透明度<input id="opacity" type="range" min="10" max="100"><span></span></label>
   <label>大小<input id="scale" type="range" min="65" max="160"><span></span></label></div>
 </section>
@@ -42,10 +44,13 @@ section button{height:28px}#done{background:#ffe3a1;color:#102e32}
   full.onclick=()=>ape.setFullscreen(!ape.fullscreen);
   addEventListener('apechange',()=>{full.textContent=ape.fullscreen?'退出全屏':'全屏';});
   const controls=[...document.querySelectorAll('.control')];
-  const defaults=()=>({opacity:58,scale:100,positions:{}});
+  const defaults=()=>({opacity:58,scale:100,hidden:false,positions:{}});
   let layout={...defaults(),...ape.state?.controls};
   const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
   function draw(){
+    document.body.classList.toggle('hide-controls',layout.hidden);
+    $('#hide').setAttribute('aria-pressed',String(layout.hidden));
+    $('#hide').textContent=layout.hidden?'显示按键':'隐藏按键';
     const unit=clamp(Math.min(innerWidth,innerHeight)*.31,96,162)*layout.scale/100;
     const max=Math.min(innerWidth*.47,innerHeight*.68);
     const size=Math.min(unit,max), margin=8;
@@ -65,6 +70,7 @@ section button{height:28px}#done{background:#ffe3a1;color:#102e32}
   }
   draw();addEventListener('resize',draw);
   panel.oninput=e=>{layout[e.target.id]=+e.target.value;draw();};
+  $('#hide').onclick=()=>{reset();layout.hidden=!layout.hidden;draw();};
   $('#restore').onclick=()=>{layout=defaults();draw();};
   $('#edit').onclick=()=>{reset();panel.hidden=false;document.body.classList.add('edit');};
   $('#done').onclick=()=>{
@@ -72,23 +78,57 @@ section button{height:28px}#done{background:#ffe3a1;color:#102e32}
     ape.save({...ape.state,controls:layout});view.focus();
   };
   const codes={ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Enter:13,Escape:27};
-  const pressed=new Map(), fingers=new Map();
+  const pressed=new Map(), fingers=new Map(), emitted=new WeakSet();
+  let ticks=0,clockReady=false;
   function send(key,down){
-    view.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{key,code:key,keyCode:codes[key],which:codes[key],bubbles:true,cancelable:true}));
+    const event=new KeyboardEvent(down?'keydown':'keyup',{key,code:key,keyCode:codes[key],which:codes[key],bubbles:true,cancelable:true});
+    emitted.add(event);view.dispatchEvent(event);
   }
-  function release(key,immediate=false){
-    const held=pressed.get(key);
-    if(!held)return;
+  // Wait for the game loop to resume before ending a tap. A busy WebView may
+  // deliver DOWN, UP and an expired wall timer before WASM has run even once.
+  function begin(key,held){
+    held.start=performance.now();held.tick=ticks;held.down=true;
+    send(key,true);
+    if(held.pending || !held.sources.size)finish(key,held);
+  }
+  function finish(key,held){
     clearTimeout(held.timer);
-    // Only stretch the tail of a tap to survive SDL's next keyboard poll.
-    const remaining=held.until-performance.now();
-    if(!immediate && remaining>0){held.timer=setTimeout(()=>release(key,true),remaining);return;}
-    pressed.delete(key);send(key,false);
+    const age=performance.now()-held.start;
+    if(age<155 || (clockReady && ticks-held.tick<2 && age<600)){
+      held.timer=setTimeout(()=>finish(key,held),Math.max(12,155-age));return;
+    }
+    held.down=false;send(key,false);
+    if(!held.pending){pressed.delete(key);return;}
+    held.timer=setTimeout(()=>{held.pending--;begin(key,held);},45);
   }
-  function press(key){
-    release(key,true);
-    pressed.set(key,{until:performance.now()+85});send(key,true);
+  function release(key,immediate=false,source='touch'){
+    const held=pressed.get(key);
+    if(!held || !held.sources.delete(source) || held.sources.size)return;
+    if(!immediate){if(held.down)finish(key,held);return;}
+    clearTimeout(held.timer);pressed.delete(key);
+    if(held.down)send(key,false);
   }
+  function press(key,source='touch'){
+    let held=pressed.get(key);
+    if(held){
+      if(!held.sources.size)held.pending++;
+      held.sources.add(source);return;
+    }
+    held={sources:new Set([source]),pending:0};
+    pressed.set(key,held);begin(key,held);
+  }
+  const bindings={KeyW:'ArrowUp',KeyA:'ArrowLeft',KeyS:'ArrowDown',KeyD:'ArrowRight',
+    KeyJ:'Enter',KeyK:'Escape',Space:'Enter',NumpadEnter:'Enter'};
+  function keyboard(event){
+    if(emitted.has(event)||!panel.hidden)return;
+    const source=event.code||event.key;
+    const key=bindings[source]||(codes[event.key]?event.key:null);
+    if(!key)return;
+    event.preventDefault();event.stopImmediatePropagation();
+    if(event.type==='keyup')release(key,false,source);
+    else if(!event.repeat)press(key,source);
+  }
+  for(const type of ['keydown','keyup'])addEventListener(type,keyboard,true);
   const axes=['ArrowRight','ArrowDown','ArrowLeft','ArrowUp'];
   let sector,turn;
   function steer(next,immediate=false){
@@ -150,10 +190,14 @@ section button{height:28px}#done{background:#ffe3a1;color:#102e32}
   }
   function reset(){
     fingers.clear();steer(undefined,true);
-    for(const key of pressed.keys())release(key,true);
+    for(const [key,held] of pressed){
+      clearTimeout(held.timer);if(held.down)send(key,false);
+    }
+    pressed.clear();
     controls.forEach(node=>node.classList.remove('held'));
   }
   addEventListener('blur',reset);
+  addEventListener('apeinputreset',reset);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
   async function unpack(name){
     const value=ape.resources[name];
@@ -188,6 +232,9 @@ section button{height:28px}#done{background:#ffe3a1;color:#102e32}
       ape.saveGame(slots);
       return sync(...args);
     };
+    if(typeof Asyncify!=='undefined' && Asyncify.sleepCallbacks){
+      Asyncify.sleepCallbacks.push(()=>{ticks++;clockReady=true;});
+    }
     info.textContent='';view.focus();
     await Module.cwrap('EMSCRIPTEN_main','number',['number','number'],{async:true})(0,0);
   }

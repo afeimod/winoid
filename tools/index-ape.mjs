@@ -14,6 +14,26 @@ async function digest(path) {
   return hash.digest('hex');
 }
 
+export function linkEntry(value,category) {
+  const {id,name,version,description,icon,downloadUrl,shareUrl,shareCode,size,sha256}=value;
+  if (typeof id!=='string'||!/^[a-z][a-z0-9.-]{1,62}$/.test(id)||!categoryName.test(category) ||
+      (!downloadUrl && !shareUrl) || value.parts!==undefined || value.file!==undefined)throw Error('Invalid linked application');
+  for(const [field,max] of [[name,48],[version,24],[description,240]]){
+    if(typeof field!=='string'||!field.trim()||field.length>max)throw Error('Invalid linked app metadata: '+id);
+  }
+  if(icon!==undefined && (typeof icon!=='string'||icon.length>64000||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(icon)))throw Error('Invalid icon: '+id);
+  for(const link of [downloadUrl,shareUrl]){
+    if(link===undefined)continue;
+    if(typeof link!=='string'||!/^https?:\/\//i.test(link)||/[\u0000-\u001f\u007f\\]/.test(link))throw Error('Invalid download URL: '+id);
+    const url=new URL(link);
+    if(!url.hostname||url.hostname==='appassets.androidplatform.net'||url.username||url.password||url.href.length>4096)throw Error('Invalid download URL: '+id);
+  }
+  if(shareCode!==undefined && (!shareUrl || typeof shareCode!=='string' || shareCode.length>64))throw Error('Invalid share code: '+id);
+  if(size!==undefined && (!Number.isSafeInteger(size)||size<1))throw Error('Invalid package size: '+id);
+  if(sha256!==undefined && (typeof sha256!=='string'||!/^[a-f0-9]{64}$/.test(sha256)))throw Error('Invalid SHA-256: '+id);
+  return {id,name,version,description,icon,category,downloadUrl,shareUrl,shareCode,size,sha256};
+}
+
 async function entry(path,file,items) {
   const handle=await open(path,'r');
   const prefix=Buffer.alloc(8);
@@ -76,10 +96,15 @@ export async function indexShop(dir=shop) {
     for (const item of entries) {
       const file=folder.name+'/'+item.name;
       if (!item.isFile()) throw Error(`Expected a regular file: ${file}`);
-      if (!item.name.endsWith('.ape')) continue;
-      if (!packageName.test(item.name)) throw Error(`Invalid filename: ${file}`);
       const path=join(dir,file);
-      const app=await entry(path,file,items);
+      let app;
+      if (item.name.endsWith('.link.json')) {
+        app=linkEntry(JSON.parse(await readFile(path,'utf8')),folder.name);
+      } else {
+        if (!item.name.endsWith('.ape')) continue;
+        if (!packageName.test(item.name)) throw Error('Invalid filename: '+file);
+        app=await entry(path,file,items);
+      }
       if (ids.has(app.id)) throw Error(`Duplicate ID: ${app.id}`);
       ids.add(app.id);
       apps.push(app);
@@ -92,7 +117,7 @@ export async function indexShop(dir=shop) {
   const index=join(dir,'index.json'),temp=index+'.'+process.pid;
   await writeFile(temp,data,{flag:'wx'});
   await rename(temp,index);
-  const bundled=apps.filter(app=>['widgets/winoid.clock.ape','tools/winoid.html.ape'].includes(app.file));
+  const bundled=apps.filter(app=>!app.file || ['widgets/winoid.clock.ape','tools/winoid.html.ape'].includes(app.file));
   await writeFile(join(dir,'bundled.json'),JSON.stringify({format:'ape/1',apps:bundled},null,2)+'\n');
   return apps.length;
 }

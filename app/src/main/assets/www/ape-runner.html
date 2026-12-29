@@ -156,6 +156,48 @@ function installPickers(port, lang) {
   }
   port.addEventListener('message',event=>{if(event.data?.dismissPicker)close();});
 }
+// Only the desktop's private port can inject floating keyboard/gamepad events.
+function installInput(port){
+  const held=new Map();
+  const editing=el=>el?.matches('input,textarea,select,[contenteditable],iframe')||el?.isContentEditable;
+  const focus=()=>port.postMessage({type:'nativeKeys',enabled:!!editing(document.activeElement)});
+  for(const type of ['focusin','focusout','blur'])addEventListener(type,()=>queueMicrotask(focus),true);
+  queueMicrotask(focus);
+  function up(id){
+    const press=held.get(id);
+    if(!press)return;
+    held.delete(id);
+    (press.target.isConnected?press.target:document.body).dispatchEvent(new KeyboardEvent('keyup',press.args));
+  }
+  function reset(){
+    for(const id of held.keys())up(id);
+    dispatchEvent(new Event('apeinputreset'));
+  }
+  addEventListener('blur',reset);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
+  return event=>{
+    if(event.action==='reset')return reset();
+    let target=document.activeElement;
+    if(!target||target===document.body)target=document.querySelector('canvas')||document.body;
+    if(event.action!=='key'){
+      if(!editing(target))return;
+      if(event.action==='text'||event.command==='paste')document.execCommand('insertText',false,event.text||'');
+      else if(['selectAll','copy','cut'].includes(event.command))document.execCommand(event.command);
+      return;
+    }
+    const id=event.code||event.key;
+    if(event.type==='up')return up(id);
+    const args={...event,bubbles:true,cancelable:true,which:event.keyCode,repeat:held.has(id)};
+    held.set(id,{target,args});
+    if(!target.dispatchEvent(new KeyboardEvent('keydown',args)))return;
+    if(target.matches('button') && ['Enter',' '].includes(event.key))target.click();
+    if(editing(target) && !event.ctrlKey && !event.metaKey && !event.altKey){
+      if(event.key.length===1)document.execCommand('insertText',false,event.key);
+      else if(event.key==='Backspace')document.execCommand('delete');
+      else if(event.key==='Delete')document.execCommand('forwardDelete');
+    }
+  };
+}
 // Never execute a package in a top-level or same-origin document.
 if (parent !== window && self.origin === 'null') addEventListener('message', event => {
   if (event.source !== parent || !event.ports[0]) return;
@@ -167,7 +209,9 @@ if (parent !== window && self.origin === 'null') addEventListener('message', eve
     saveGame: saves => port.postMessage({type:'saveGame',saves}),
     setWidget: options => port.postMessage({type:'widget', options})
   });
+  let input;
   port.onmessage = ({data}) => {
+    if (data.input) return input?.(data.input);
     if (data.dismissPicker) return;
     Object.assign(window.ape, data);
     dispatchEvent(new CustomEvent('apechange', {detail:data}));
@@ -176,6 +220,7 @@ if (parent !== window && self.origin === 'null') addEventListener('message', eve
   if(!initial.widget)installPickers(port,initial.lang);
   document.write(html);
   document.close();
+  if(!initial.widget)input=installInput(port);
   addEventListener('pointerdown', () => port.postMessage({type:'focus'}), true);
 }, {once:true});
 </script>

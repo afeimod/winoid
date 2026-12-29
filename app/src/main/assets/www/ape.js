@@ -18,6 +18,12 @@
   const invalid = () => { throw new Error(t('APE 安装包或清单无效、不完整。','Invalid APE package or catalog.')); };
   const bytes = value => new TextEncoder().encode(value).length;
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, Math.round(x)));
+  function downloadLink(value) {
+    if(typeof value!=='string'||!/^https?:\/\//i.test(value)||/[\u0000-\u001f\u007f\\]/.test(value))invalid();
+    const url=new URL(value);
+    if(!url.hostname || url.hostname==='appassets.androidplatform.net' || url.username || url.password || url.href.length>4096)invalid();
+    return url;
+  }
   function parse(raw, catalog = false, binary = false) {
     if (typeof raw !== 'string' || (catalog && bytes(raw)>524288)) invalid();
     let value;
@@ -28,17 +34,24 @@
     for (const item of list) {
       if (!item || typeof item.id !== 'string' || !/^[a-z][a-z0-9.-]{1,62}$/.test(item.id) || seen.has(item.id)) invalid();
       seen.add(item.id);
+      const linked = catalog && (item.downloadUrl!==undefined || item.shareUrl!==undefined);
+      if(linked && item.icon===undefined)item.icon='apeshop';
       for (const [field, max] of [['name',48],['version',24],['description',240],['icon',64000]]) {
         if (typeof item[field] !== 'string' || !item[field].trim() || item[field].length > max) invalid();
       }
-      if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(item.icon)) invalid();
+      if (!(linked && item.icon==='apeshop') && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(item.icon)) invalid();
       if (catalog) {
         if (item.size !== undefined && (!Number.isSafeInteger(item.size) || item.size < 1)) invalid();
         if (item.parts!==undefined && (!Array.isArray(item.parts)||!item.size||!item.sha256||
             item.parts.some(p=>!Number.isSafeInteger(p?.size)||p.size<=0||typeof p.sha256!=='string'||!/^[a-f0-9]{64}$/.test(p.sha256))||
             item.parts.reduce((n,p)=>n+p.size,0)>=item.size)) invalid();
         if (item.sha256 !== undefined && (typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256))) invalid();
-        if (typeof item.file !== 'string' || !/^(?:[a-z][a-z0-9-]{0,31}\/)?[a-z0-9\u3400-\u9fff][a-z0-9\u3400-\u9fff._-]{0,95}\.ape$/.test(item.file)) invalid();
+        if(linked){
+          if(typeof item.category!=='string' || !/^[a-z][a-z0-9-]{0,31}$/.test(item.category) ||
+              item.parts!==undefined || item.file!==undefined)invalid();
+          for(const field of ['shareUrl','downloadUrl'])if(item[field]!==undefined)downloadLink(item[field]);
+          if(item.shareCode!==undefined && (!item.shareUrl || typeof item.shareCode!=='string' || item.shareCode.length>64))invalid();
+        } else if (typeof item.file !== 'string' || !/^(?:[a-z][a-z0-9-]{0,31}\/)?[a-z0-9\u3400-\u9fff][a-z0-9\u3400-\u9fff._-]{0,95}\.ape$/.test(item.file)) invalid();
       } else if (typeof item.html !== 'string' || !item.html.trim()) invalid();
     }
     return catalog ? list : value;
@@ -176,6 +189,46 @@
   function broadcast(pkg, data) {
     for (const client of clients.values()) if (client.pkg === pkg) client.port?.postMessage(data);
   }
+  const androidKeys={
+    DPAD_LEFT:['ArrowLeft',37],DPAD_UP:['ArrowUp',38],DPAD_RIGHT:['ArrowRight',39],DPAD_DOWN:['ArrowDown',40],
+    DPAD_CENTER:['Enter',13],ENTER:['Enter',13],BUTTON_A:['Enter',13],BUTTON_B:['Escape',27],ESCAPE:['Escape',27],
+    SPACE:['Space',32,' '],DEL:['Backspace',8],FORWARD_DEL:['Delete',46],TAB:['Tab',9],
+    CTRL_LEFT:['ControlLeft',17,'Control'],SHIFT_LEFT:['ShiftLeft',16,'Shift'],ALT_LEFT:['AltLeft',18,'Alt'],
+    HOME:['Home',36],MOVE_HOME:['Home',36],MOVE_END:['End',35],PAGE_UP:['PageUp',33],PAGE_DOWN:['PageDown',34],
+    INSERT:['Insert',45],SYSRQ:['PrintScreen',44],NUMPAD_ENTER:['NumpadEnter',13,'Enter'],
+    NUMPAD_ADD:['NumpadAdd',107,'+'],NUMPAD_SUBTRACT:['NumpadSubtract',109,'-'],NUMPAD_MULTIPLY:['NumpadMultiply',106,'*'],
+    NUMPAD_DIVIDE:['NumpadDivide',111,'/'],NUMPAD_DOT:['NumpadDecimal',110,'.'],
+    COMMA:['Comma',188],PERIOD:['Period',190],SLASH:['Slash',191],SEMICOLON:['Semicolon',186],APOSTROPHE:['Quote',222],
+    LEFT_BRACKET:['BracketLeft',219],RIGHT_BRACKET:['BracketRight',221],MINUS:['Minus',189],EQUALS:['Equal',187],
+    BACKSLASH:['Backslash',220],GRAVE:['Backquote',192]
+  };
+  function normalizeKey(event){
+    const name=event.androidKey;
+    let [code,keyCode,key]=androidKeys[name]||[];
+    if(/^[A-Z0-9]$/.test(name)){
+      code=(name>='A'?'Key':'Digit')+name;keyCode=name.charCodeAt(0);
+      key=event.character||(event.shiftKey?name:name.toLowerCase());
+    }else if(/^F\d{1,2}$/.test(name)){code=name;keyCode=111+Number(name.slice(1));}
+    else if(/^NUMPAD_\d$/.test(name)){key=name.at(-1);code='Numpad'+key;keyCode=96+Number(key);}
+    return {...event,key:key||event.character||code||'Unidentified',code:code||name,keyCode:keyCode||0};
+  }
+  let inputFrame;
+  function syncInput(win){
+    const frame=win?.body.querySelector('.ape-frame'), client=clients.get(frame);
+    if(inputFrame!==frame){
+      clients.get(inputFrame)?.port?.postMessage({input:{action:'reset'}});
+      inputFrame=frame;
+    }
+    // Let Chromium handle text selection, composition and nested document focus.
+    if(client && !(client.nativeKeys && frame===document.activeElement))return win.id;
+  }
+  function input(win,event){
+    syncInput(win);
+    const client=clients.get(inputFrame);
+    if(!client?.port)return false;
+    client.port.postMessage({input:event});
+    return true;
+  }
   function detach(frame) {
     clients.get(frame)?.port?.close();
     clients.delete(frame);
@@ -199,6 +252,7 @@
       client.port = port1;
       port1.onmessage = ({data}) => {
         if (!clients.has(frame) || widget || !data) return;
+        if (data.type === 'nativeKeys') { client.nativeKeys=data.enabled===true; XP.syncDesktopInput(); }
         if (data.type === 'focus') XP.getWindow(key(pkg.id))?.focus();
         if (data.type === 'picker') client.picking = data.open === true;
         if (data.type === 'explore' && pkg.id === viewer) XP.launch('explorer','__computer__');
@@ -332,6 +386,10 @@
     }
     throw new Error('catalog unavailable');
   }
+  async function digest(blob){
+    const bytes=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+    return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
+  }
   async function fetchPart(file, expected, sha256, preferred, progress) {
     const routes = preferred === 'local' ? ['local'] : new Set([preferred,...Object.keys(sources)]);
     const mirror = route => route === 'cdn' || route === 'proxy';
@@ -339,8 +397,7 @@
     for (const route of routes) {
       try {
         const blob = await download(route,file,progress,expected);
-        const digest = await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
-        const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
+        const hash=await digest(blob);
         if (sha256 && hash !== sha256) continue;
         // One mirror alone cannot authenticate its own catalog and executable.
         if (mirror(route) && (mirror(preferred) || !sha256) && !copies.has(hash)) {
@@ -395,7 +452,7 @@
       if (next==='downloads') loadDownloads();
     }
     const categories = E('nav','ape-tools ape-categories');
-    const category = item => item.file.includes('/') ? item.file.split('/')[0] : 'other';
+    const category = item => !item.file ? item.category : item.file.includes('/') ? item.file.split('/')[0] : 'other';
     const labels = new Map([['',t('全部','All')],['widgets',t('桌面插件','Widgets')],['tools',t('实用工具','Tools')],['games',t('游戏','Games')],['other',t('其他','Other')]]);
     const discover = button(toolbar,t('发现','Discover'),() => showTab('discover'));
     const installedTab = button(toolbar,t('已安装','Installed'),() => showTab('library'));
@@ -416,18 +473,16 @@
       } catch (error) { fail(error); }
     };
     button(toolbar,t('本地安装','Local install'),() => picker.click());
-    async function openLink(value,direct) {
+    async function openLink(value,direct,listing) {
       let url;
       try {
-        const link = value.trim();
-        url = new URL(link);
-        if (/[\u0000-\u001f\\]/.test(link) || !['https:','http:'].includes(url.protocol) || url.username || url.password ||
-            !url.hostname || url.hostname==='appassets.androidplatform.net' || url.href.length>4096) throw Error();
+        url=downloadLink(value.trim());
       } catch { return fail(Error(t('请输入有效的 HTTP 或 HTTPS 链接。','Enter a valid HTTP or HTTPS URL.'))); }
       if (XP.nativeAvailable) showTab('downloads');
-      if (!direct) return XP.openBrowser(url.href);
+      if (!direct || !XP.nativeAvailable) return XP.openBrowser(url.href);
       try {
-        await XP.browserRequest('apeDownload',{url:url.href});
+        const expected=listing?{id:listing.id,version:listing.version,size:listing.size,sha256:listing.sha256}:undefined;
+        await XP.browserRequest('apeDownload',{url:url.href,expected});
         XP.notify(title,t('已加入 LinBrowser 下载队列。完成后请在“已下载”中安装。','Queued in LinBrowser. Install from Downloads when complete.'));
       } catch (error) { fail(error); }
     }
@@ -451,7 +506,13 @@
           try {
             const blob = await (await localDownload(item.id)).blob();
             if (blob.size!==item.size) invalid();
-            await installFile(blob,'LinBrowser · '+item.name);
+            const pkg=await readPackage(blob);
+            const expected=item.expected || catalog.find(app=>!app.file && app.id===pkg.id && app.version===pkg.version);
+            if(expected){
+              if(expected.id!==pkg.id || expected.version!==pkg.version || expected.size && expected.size!==blob.size)invalid();
+              if(expected.sha256 && expected.sha256!==await digest(blob))invalid();
+            }
+            await confirmInstall(pkg,'LinBrowser · '+item.name);
           } catch (error) { fail(error); }
           finally { install.disabled=false; install.textContent=t('安装','Install'); }
         });
@@ -496,7 +557,14 @@
           });
         }
         if (library) button(actions,t('卸载','Uninstall'),() => uninstall(pkg));
-        else if (!current || current.version !== pkg.version) {
+        else if (!pkg.file) {
+          if(pkg.shareCode)details.append(E('p','',t('提取码 ','Share code ')+pkg.shareCode));
+          for(const [url,direct,label] of [[pkg.downloadUrl,true,t('直链下载','Direct download')],[pkg.shareUrl,false,t('网盘下载','Cloud download')]]){
+            if(!url)continue;
+            const link=button(actions,label,()=>openLink(url,direct,pkg));
+            link.title=new URL(url).hostname;
+          }
+        } else if (!current || current.version !== pkg.version) {
           const preferred = bundled.includes(pkg) ? 'local' : route;
           const get = button(actions,current ? t('更换版本','Change version') : t('安装','Install'),async () => {
             get.disabled = true;
@@ -528,7 +596,7 @@
           if (release.test(item.version) && release.test(local.version)) {
             return local.version.localeCompare(item.version,'en',{numeric:true}) > 0 ? local : item;
           }
-          return item.file.includes('/') ? item : local;
+          return !item.file || item.file.includes('/') ? item : local;
         });
         route = result.route;
         catalogStatus = sources[route][0] + '  ·  ' + catalog.length;
@@ -550,7 +618,7 @@
     const files = location?.root ? await XP.htmlResources(html,location) : {};
     if (pkg && pkg === installed.get(viewer) && request === lastView) return launch(pkg,{name,html,files});
   }
-  XP.ape = {install, installFile, entries, handles:name => /\.html?$/i.test(name) && installed.has(viewer), view};
+  XP.ape = {input, syncInput, normalizeKey, install, installFile, entries, handles:name => /\.html?$/i.test(name) && installed.has(viewer), view};
   const baseLaunch = XP.launch;
   XP.launch = function(name, ...args) {
     if (name === 'apeshop') return shop();

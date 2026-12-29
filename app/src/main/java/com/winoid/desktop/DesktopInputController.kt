@@ -53,6 +53,8 @@ internal class DesktopInputController(
     private var domPointerX = 0f
     private var domPointerY = 0f
     private var browserTarget = false
+    private var apeTarget = ""
+    private val apeKeyRoutes = mutableMapOf<BrowserKeyId, String>()
     private var appWindowSession: String? = null
     private data class BrowserKeyId(val keyCode: Int, val deviceId: Int, val scanCode: Int)
     private val browserKeyRoutes = mutableSetOf<BrowserKeyId>()
@@ -210,6 +212,11 @@ internal class DesktopInputController(
                     android.graphics.RectF(start.first, start.second, end.first, end.second)
                 }
                 val target = message.optString("target")
+                val nextApe = if (target == "desktop") message.optString("apeTarget") else ""
+                if (nextApe != apeTarget) {
+                    GamepadController.releaseAllKeys()
+                    apeTarget = nextApe
+                }
                 setTarget(target == "browser", message.optString("appSessionId").takeIf { target == "appWindow" })
                 val linuxSessionId = message.optString("linuxSessionId").takeIf { target == "linux" }
                 linuxWindows.setInputSession(linuxSessionId)
@@ -309,8 +316,11 @@ internal class DesktopInputController(
 
     override fun key(event: KeyEvent) {
         if (paused || !trustedDesktop()) return
-        if (linuxWindows.hasInputSession()) { linuxWindows.dispatchGlobalKey(event); return }
         val keyId = BrowserKeyId(event.keyCode, event.deviceId, event.scanCode)
+        if (event.action == KeyEvent.ACTION_UP) {
+            apeKeyRoutes.remove(keyId)?.let { sendApeKey(event, it); return }
+        }
+        if (linuxWindows.hasInputSession()) { linuxWindows.dispatchGlobalKey(event); return }
         if (event.action == KeyEvent.ACTION_UP && keyId in browserKeyRoutes) {
             browserKeyRoutes.remove(keyId)
             browser.dispatchGlobalKey(event)
@@ -341,6 +351,13 @@ internal class DesktopInputController(
                 return
             }
         }
+        // An opaque frame can lose Chromium focus after a taskbar or title-bar click.
+        // Keep native editing in focused form controls and route each game key only once.
+        if (!desktopMeta && apeTarget.isNotEmpty() && event.action == KeyEvent.ACTION_DOWN) {
+            apeKeyRoutes[keyId] = apeTarget
+            sendApeKey(event, apeTarget)
+            return
+        }
         // Real Chromium key events preserve editing, clipboard and game key semantics.
         // Win is interpreted by XP because Android otherwise treats it as an OS key.
         if (!desktopMeta) {
@@ -351,6 +368,16 @@ internal class DesktopInputController(
                 .put("ctrlKey", event.isCtrlPressed).put("altKey", event.isAltPressed)
                 .put("shiftKey", event.isShiftPressed).put("metaKey", event.action == KeyEvent.ACTION_DOWN))
         }
+    }
+
+    private fun sendApeKey(event: KeyEvent, target: String) {
+        val character = event.getUnicodeChar(event.metaState and KeyEvent.META_SHIFT_ON)
+        emit(JSONObject().put("action", "key").put("apeTarget", target)
+            .put("type", if (event.action == KeyEvent.ACTION_DOWN) "down" else "up")
+            .put("androidKey", KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_"))
+            .put("character", if (character in 32..65535) character.toChar().toString() else "")
+            .put("ctrlKey", event.isCtrlPressed).put("shiftKey", event.isShiftPressed)
+            .put("altKey", event.isAltPressed).put("metaKey", event.isMetaPressed))
     }
 
     override fun pointer(type: String, x: Float, y: Float, button: Int, buttons: Int, deltaY: Float) {
@@ -421,6 +448,8 @@ internal class DesktopInputController(
         GamepadController.releaseAllKeys()
         browser.cancelGlobalKeys()
         appWindows.cancelGlobalKeys()
+        apeTarget = ""
+        apeKeyRoutes.clear()
         root.gameTouch = null
         root.setTrackpadEnabled(false)
         root.cancelInputTouches()

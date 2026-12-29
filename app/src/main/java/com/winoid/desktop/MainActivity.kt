@@ -432,7 +432,7 @@ class MainActivity : ComponentActivity() {
                     val url = BrowserUrlPolicy.normalize(message.optString("url"))
                     if (url == null) respond(reply, requestId, type, false, error = "invalid_url")
                     else {
-                        ApeDownloads.enqueue(url)
+                        ApeDownloads.enqueue(url, message.optJSONObject("expected"))
                         respond(reply, requestId, type, true, JSONObject())
                     }
                 }

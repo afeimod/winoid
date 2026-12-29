@@ -391,11 +391,14 @@
       if(part?.session!==node.phoneSession || part.encoding!=='base64')throw Error('stale_session');
       const binary=atob(part.base64),chunk=new Uint8Array(binary.length);
       for(let i=0;i<binary.length;i++)chunk[i]=binary.charCodeAt(i);
-      total??=part.totalBytes??chunk.length;
       offset+=chunk.length;
-      if(!chunk.length||!Number.isSafeInteger(total)||offset>total||total!==(part.totalBytes??total))throw Error('Invalid APE file');
+      if(!chunk.length)throw Error('Invalid APE file');
+      if(part.totalBytes!=null){
+        total??=part.totalBytes;
+        if(!Number.isSafeInteger(total)||offset>total||total!==part.totalBytes)throw Error('Invalid APE file');
+      }else if(!part.more)total??=offset;
       chunks.push(new Blob([chunk]));
-    }while(offset<total);
+    }while(total==null||offset<total);
     await XP.ape.installFile(new Blob(chunks));
   }
   function isTextFile(node) { const mime=inferMime(node?.name,node?.mime); return mime.startsWith('text/') || ['application/json','application/xml','application/xhtml+xml','application/javascript','application/x-javascript','application/x-python'].includes(mime); }

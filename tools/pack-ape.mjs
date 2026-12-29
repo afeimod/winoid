@@ -1,6 +1,7 @@
 import {readFile, writeFile, mkdir, lstat} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
-import {categoryName,indexShop,shop} from './index-ape.mjs';
+import {createHash} from 'node:crypto';
+import {categoryName,indexShop,linkEntry,shop} from './index-ape.mjs';
 
 const [source, option] = process.argv.slice(2);
 if (!source || (option && option !== '--publish')) throw Error('npm run ape:pack -- <app-directory> [--publish]');
@@ -17,7 +18,8 @@ if (icon.length > 64000 || png.subarray(0,8).toString('hex') !== '89504e470d0a1a
 const html = await readFile(join(source,'index.html'),'utf8');
 if (!html.trim()) throw Error('Empty index.html');
 const metadata = {id,name,version,description,icon};
-const format = 'ape/1', file = (option ? category+'/' : '') + id + '.ape';
+const remote = option && (manifest.downloadUrl!==undefined || manifest.shareUrl!==undefined);
+const format = 'ape/1', file = (option ? category+'/' : '') + id + (remote ? '.link.json' : '.ape');
 const resources = Object.create(null);
 if (resolve(source)===resolve(shop,'../examples/ape/browser')) {
   resources['五子棋.html']=await readFile(join(shop,'../五子棋.html'),'utf8');
@@ -36,6 +38,10 @@ if (option) {
   const existing=await lstat(join(dir,file)).catch(error=>{if(error.code!=='ENOENT')throw error;});
   if (existing && !existing.isFile()) throw Error('Invalid package target');
 }
-await writeFile(join(dir,file),raw);
+if (remote) {
+  const listing=linkEntry({...manifest,...metadata,size:Buffer.byteLength(raw),sha256:createHash('sha256').update(raw).digest('hex')},category);
+  await writeFile(join(source,id+'.ape'),raw);
+  await writeFile(join(dir,file),JSON.stringify(listing,null,2)+'\n');
+} else await writeFile(join(dir,file),raw);
 if (option) await indexShop(dir);
 console.log(join(dir,file));
