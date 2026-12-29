@@ -54,9 +54,7 @@ internal class DesktopFilePicker(private val activity: Activity, private val eve
             .put("kind", if (file.isDirectory) "directory" else "file").put("size", if(file.isFile) file.length() else 0).put("mime", mime(file)).put("modified", file.lastModified())
     }
     private fun mime(file: File) = resolvedStorageMime(file.name)
-    private fun accepts(s: Session, file: File): Boolean = s.types.isEmpty() || s.types.any { raw ->
-        raw.split(',').any { type -> val t=type.trim().lowercase(); t.isEmpty() || t=="*/*" || t==mime(file) || t.startsWith('.') && file.name.lowercase().endsWith(t) || t.endsWith("/*") && mime(file).startsWith(t.substringBefore('/')+"/") }
-    }
+    private fun accepts(s: Session, file: File): Boolean = matchesPickerType(s.types, file.name) { mime(file) }
     fun handle(type: String, message: JSONObject, requestId: String, reply: JavaScriptReplyProxy): Boolean {
         if(type != "desktopPicker") return false
         val s = pending

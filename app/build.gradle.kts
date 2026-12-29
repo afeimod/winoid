@@ -5,12 +5,27 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val bundlePvz = providers.gradleProperty("bundlePvz").orNull == "true"
 val syncApeShop by tasks.registering(Sync::class) {
     from(rootProject.file("apeshop")) {
         include("bundled.json", "widgets/winoid.clock.ape", "tools/winoid.html.ape")
+        if (bundlePvz) include("games/植物大战僵尸.ape", "games/植物大战僵尸.ape.*")
         rename("bundled.json", "index.json")
     }
+    from(rootProject.file("apeshop/index.json")) { rename { "release.json" } }
     into(layout.buildDirectory.dir("ape-assets/www/apeshop"))
+    if (bundlePvz) doLast {
+        val folder = destinationDir.resolve("games")
+        val entry = (groovy.json.JsonSlurper().parse(destinationDir.resolve("release.json")) as Map<*, *>)["apps"] as List<*>
+        val game = entry.filterIsInstance<Map<*, *>>().single { it["id"] == "winoid.pvz" }
+        val parts = game["parts"] as List<*>
+        val bytes = (0..parts.size).sumOf { i ->
+            val part = folder.resolve("植物大战僵尸.ape" + if (i == 0) "" else ".$i")
+            check(part.isFile) { "Missing offline game part $part" }
+            part.length()
+        }
+        check(bytes == (game["size"] as Number).toLong()) { "Incomplete offline game" }
+    }
 }
 tasks.named("preBuild").configure { dependsOn(syncApeShop) }
 
@@ -25,8 +40,9 @@ android {
         // Termux executes packages from the private prefix; Android's W^X policy
         // denies this for targetSdk >= 29. Match the supplied Linbox runtime.
         targetSdk = 28
-        versionCode = 36
-        versionName = "0.6"
+        versionCode = 41
+        buildConfigField("boolean", "BUNDLE_PVZ", bundlePvz.toString())
+        versionName = "0.7.4"
         testInstrumentationRunner = "com.winoid.desktop.CameraPreviewInstrumentation"
         resConfigs("zh", "en")
     }
@@ -123,6 +139,7 @@ val terminalNativeBuild = tasks.register<Exec>("buildTerminalNative") {
     group = "build"
     description = "Build Winoid PTY JNI and binary-safe prefix relocation for all ABIs"
     inputs.dir("src/main/cpp/termux")
+    inputs.dir("src/main/cpp/gles")
     inputs.file(rootProject.file("tools/terminal/build_native.py"))
     inputs.property("androidNdkHome", providers.environmentVariable("ANDROID_NDK_HOME").orElse(""))
     outputs.dir(terminalNativeOutput)

@@ -21,6 +21,7 @@ internal object ApeShop {
             "raw" -> RAW + encoded
             "api" -> "https://api.github.com/repos/afeimod/winoid/contents/apeshop/$encoded?ref=main"
             "cdn" -> "https://cdn.jsdelivr.net/gh/afeimod/winoid@main/apeshop/$encoded"
+            "proxy2" -> "https://ghproxy.net/$RAW$encoded"
             "proxy" -> "https://gh-proxy.com/$RAW$encoded"
             else -> return null
         }

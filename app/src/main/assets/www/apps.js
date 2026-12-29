@@ -283,7 +283,7 @@
     if (typeof node === 'string') node = fs.get(node);
     if (!node) return; if (XP.shortcuts?.read(node)) return XP.openFile(node); if (node.type === 'folder') return explorer(node.id);
     node = Object.assign({},node,{mime:inferMime(node.name,node.mime)});
-    if (fileKind(node) === 'ape') return XP.ape.install(fs.read(node.id));
+    if (fileKind(node) === 'ape') return XP.ape.install(fs.read(node.id),node.name);
     if (XP.ape?.handles(node.name)) return XP.ape.view(node.name, fs.read(node.id), {root:node.parent});
     if (/\.exe$/i.test(node.name)) { messageBox(tr('无法运行程序', 'Cannot Run Program'), tr('本环境是 Android XP 本地体验，不能运行 Windows 原版 EXE 程序。', 'This is the Android XP local experience and cannot run original Windows EXE programs.'), { icon: 'warning' }); return; }
     if(XP.wordpad&&(node.mime==='text/html'||/\.html?$/i.test(node.name)))return XP.launch('wordpad',{fileId:node.id});
@@ -383,7 +383,7 @@
     const mime = result.entry?.mime || node.mime || 'application/octet-stream';
     return { result, bytes, mime, blob: new Blob([bytes], { type: mime }) };
   }
-  async function installPhoneApe(node) {
+  async function readPhoneApe(node,progress) {
     const chunks=[];
     let offset=0,total;
     do {
@@ -398,8 +398,9 @@
         if(!Number.isSafeInteger(total)||offset>total||total!==part.totalBytes)throw Error('Invalid APE file');
       }else if(!part.more)total??=offset;
       chunks.push(new Blob([chunk]));
+      progress(offset,total);
     }while(total==null||offset<total);
-    await XP.ape.installFile(new Blob(chunks));
+    return new Blob(chunks);
   }
   function isTextFile(node) { const mime=inferMime(node?.name,node?.mime); return mime.startsWith('text/') || ['application/json','application/xml','application/xhtml+xml','application/javascript','application/x-javascript','application/x-python'].includes(mime); }
   function decodeText(bytes) { const encoding = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' : bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : 'utf-8'; return { text: new TextDecoder(encoding).decode(bytes), encoding: encoding.toUpperCase() }; }
@@ -415,7 +416,7 @@
   }
   function openPhoneFile(node) {
     const mime=inferMime(node.name,node.mime); node=Object.assign({},node,{mime});
-    if (fileKind(node) === 'ape') return installPhoneApe(node).catch(handleError);
+    if (fileKind(node) === 'ape') return XP.ape.installFile(progress=>readPhoneApe(node,progress),node.name);
     if (XP.ape?.handles(node.name)) {
       return readPhoneFile(node).then(({bytes,result}) => {
         const text = decodeText(bytes).text;

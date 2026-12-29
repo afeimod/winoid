@@ -3,6 +3,28 @@ package com.winoid.desktop
 import android.webkit.MimeTypeMap
 import java.util.Locale
 
+// Chromium may keep just the custom MIME, just the suffix, or both in acceptTypes.
+// Resolve the installer filter by filename, independent of Android's Monkey's Audio MIME.
+internal fun desktopPickerTypes(types: List<String>, mimePattern: Regex): List<String> {
+    val requested = types.flatMap { it.split(',') }.map { it.trim().lowercase(Locale.ROOT) }
+    if ("application/x-winoid-ape" in requested) return listOf(".ape")
+    return requested.filter { it == ".ape" || mimePattern.matches(it) }.distinct().take(16)
+        .ifEmpty { listOf("*/*") }
+}
+
+internal fun matchesPickerType(types: List<String>, name: String, mime: () -> String): Boolean =
+    types.isEmpty() || types.any { raw ->
+        raw.split(',').any { value ->
+            val type = value.trim().lowercase(Locale.ROOT)
+            when {
+                type.isEmpty() || type == "*/*" -> true
+                type.startsWith('.') -> name.endsWith(type, ignoreCase = true)
+                type.endsWith("/*") -> mime().startsWith(type.substringBefore('/') + "/")
+                else -> type == mime()
+            }
+        }
+    }
+
 /** Native MIME normalization only; JS-supplied names/types are never consulted. */
 internal fun resolvedStorageMime(name: String, reported: String? = null): String {
     val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)

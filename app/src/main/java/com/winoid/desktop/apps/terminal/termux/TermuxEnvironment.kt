@@ -114,6 +114,7 @@ object TermuxEnvironment {
      */
     fun buildEnvironment(context: Context, isFailSafe: Boolean): List<String> {
         homeDir(context).mkdirs()
+        com.winoid.desktop.Arm64Environment.installTerminalCommand(context)
         val prefix = prefixPath(context)
         val bin = "$prefix/bin"
         val workingDirectory = homePath(context)
@@ -125,6 +126,8 @@ object TermuxEnvironment {
         env.add("COLORTERM=truecolor")
         env.add("HOME=${homePath(context)}")
         env.add("PREFIX=$prefix")
+        env.add("WINOID_ARM64_HOME=" + com.winoid.desktop.Arm64Environment.base(context).path)
+        env.add("WINOID_ARM64_ROOT=" + com.winoid.desktop.Arm64Environment.image(context).path)
 
         // 对齐上游 Termux（TermuxShellUtils.buildEnvironment 必设项）：
         // 子进程必须能解析 $PREFIX/lib 下的动态库。缺失时仅自带 DT_RPATH

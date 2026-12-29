@@ -6,6 +6,21 @@ import org.junit.Test
 
 class GamepadFloatingBallLayoutPolicyTest {
     @Test
+    fun cornerRemainsAnchoredThroughColdStartDensityAndWindowChanges() {
+        for ((width, height) in listOf(0 to 0, 1 to 50, 1365 to 615, 2048 to 922, 922 to 2048)) {
+            for (density in listOf(3f, 2f, 1.5f)) {
+                val size = 42 * density
+                val margin = 9 * density
+                val freeX = (width - size).coerceAtLeast(0f)
+                val freeY = (height - size).coerceAtLeast(0f)
+                val inset = GamepadFloatingBallLayoutPolicy.cornerInset(freeX, freeY, margin)
+                assertEquals((width - size - margin).coerceAtLeast(0f), freeX - inset.x, 0f)
+                assertEquals(minOf(margin, freeY), inset.y, 0f)
+            }
+        }
+    }
+
+    @Test
     fun landscapeSplitUsesAspectRatioInsteadOfFixedHeightThreshold() {
         // 2400x1080 at density 1.8, and the same physical viewport after a
         // 150% density scale: both remain landscape despite different dp heights.

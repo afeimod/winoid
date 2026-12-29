@@ -60,6 +60,16 @@ test('online-only PAL installs from Games and launches from the desktop',async({
   await page.locator('[data-window-id="apeshop"] .win-min').click();
   await page.locator(icon('winoid.pal')).dblclick();
   const frame=page.frameLocator(app('winoid.pal'));
+  const palControls=page.locator('[data-window-id="ape-winoid.pal"] .ape-title-actions');
+  await expect(frame.locator('header')).toBeHidden();
+  await expect(palControls.locator('button')).toHaveCount(2);
+  await expect(palControls.locator('button svg')).toHaveCount(2);
+  expect(await palControls.locator('button').allTextContents()).toEqual(['','']);
+  const buttons=await palControls.boundingBox();
+  const minimize=await page.locator('[data-window-id="ape-winoid.pal"] .win-min').boundingBox();
+  expect(buttons.x+buttons.width).toBeLessThanOrEqual(minimize.x);
+  expect(Math.abs(buttons.y+buttons.height/2-minimize.y-minimize.height/2)).toBeLessThan(3);
+  await page.screenshot({path:testInfo.outputPath('pal-titlebar.png')});
   await expect(frame.locator('output')).toHaveText('',{timeout:15000});
   const canvas=frame.locator('canvas');
   await canvas.evaluate(c=>{
@@ -82,12 +92,12 @@ test('online-only PAL installs from Games and launches from the desktop',async({
   await expect.poll(colors,{timeout:25000}).toBeGreaterThan(50);
   await expect.poll(()=>canvas.evaluate(()=>keys)).toEqual(['Enter:keydown','Enter:keyup']);
   await expect.poll(playing).toBe('/data/2.avi');
-  await frame.locator('#full').click();
-  await expect(frame.locator('#full')).toHaveText('退出全屏');
+  await palControls.getByRole('button',{name:'Full screen',exact:true}).click();
+  await expect(palControls.getByRole('button',{name:'Exit full screen',exact:true})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath('pal-full.png')});
   const pad=frame.locator('.pad');
   const before=await pad.boundingBox();
-  await frame.locator('#edit').click();
+  await palControls.getByRole('button',{name:'Control settings',exact:true}).click();
   await frame.locator('#opacity').fill('36');
   await frame.locator('#scale').fill('115');
   await page.mouse.move(before.x+56,before.y+62);await page.mouse.down();
@@ -150,7 +160,7 @@ test('online-only PAL installs from Games and launches from the desktop',async({
   await expect.poll(menu).toBe('load');
   await frame.locator('#enter').click();
   await expect.poll(menu).toBe('slots');
-  await frame.locator('#edit').click();
+  await palControls.getByRole('button',{name:'Control settings',exact:true}).click();
   await frame.locator('#hide').click();
   await frame.locator('#done').click();
   await expect(pad).toBeHidden();
@@ -280,6 +290,7 @@ test.describe('touch APE controls',()=>{
     await expect(page.locator(icon(pkg.id))).toBeAttached();
     await page.evaluate(()=>{XP.launch('ape-winoid.pal')});
     const frame=page.frameLocator(app(pkg.id)),pad=frame.locator('#pad'),enter=frame.locator('#enter');
+    const settings=page.locator('[data-window-id="ape-winoid.pal"] .ape-title-actions').getByRole('button',{name:'Control settings',exact:true});
     const session=await page.context().newCDPSession(page);
     const touch=(type,touchPoints)=>session.send('Input.dispatchTouchEvent',{type,touchPoints});
     const point=async(node,id,x=.5,y=.5)=>{
@@ -303,17 +314,34 @@ test.describe('touch APE controls',()=>{
     }
     await frame.locator('#menu').tap();
     await expect.poll(async()=>(await keys()).slice(-2)).toEqual([['Escape','keydown'],['Escape','keyup']]);
-    await frame.locator('#edit').tap();await frame.locator('#hide').tap();await frame.locator('#done').tap();
+    await settings.tap();await frame.locator('#hide').tap();await frame.locator('#done').tap();
     await expect(enter).toBeHidden();
     await expect.poll(()=>page.evaluate(()=>XP.getSetting('ape.state.winoid.pal')?.controls.hidden)).toBe(true);
     await page.evaluate(()=>{XP.activeWindow.close();XP.launch('ape-winoid.pal')});
-    await expect(frame.locator('#edit')).toBeVisible();await expect(pad).toBeHidden();
+    await expect(settings).toBeVisible();await expect(pad).toBeHidden();
     await page.evaluate(()=>{
       for(let i=0;i<2;i++)for(const type of ['down','up'])XP.desktopInput({action:'key',type,androidKey:'J',apeTarget:'ape-winoid.pal'});
     });
     await expect.poll(keys).toEqual([['Enter','keydown'],['Enter','keyup'],['Enter','keydown'],['Enter','keyup']]);
-    await frame.locator('#edit').tap();await frame.locator('#hide').tap();await frame.locator('#done').tap();
+    await settings.tap();await frame.locator('#hide').tap();await frame.locator('#done').tap();
     await expect(pad).toBeVisible();
+    for(const theme of ['xp','win12']){
+      await page.evaluate(theme=>{XP.saveSetting('theme',theme);XP.applySettings();},theme);
+      const bar=page.locator('[data-window-id="ape-winoid.pal"] .ape-title-actions');
+      await expect(bar).toBeVisible();
+      await expect(frame.locator('header')).toBeHidden();
+      await bar.getByRole('button',{name:'Full screen',exact:true}).tap();
+      await expect(bar.getByRole('button',{name:'Exit full screen',exact:true})).toHaveAttribute('aria-pressed','true');
+      await settings.tap();
+      await expect(settings).toHaveAttribute('aria-pressed','true');
+      await frame.locator('#done').tap();
+      await expect(settings).toHaveAttribute('aria-pressed','false');
+      await bar.getByRole('button',{name:'Exit full screen',exact:true}).tap();
+      await expect(bar.getByRole('button',{name:'Full screen',exact:true})).toHaveAttribute('aria-pressed','false');
+      await bar.getByRole('button',{name:'Full screen',exact:true}).tap();
+      await page.evaluate(()=>XP.handleBack());
+      await expect(bar.getByRole('button',{name:'Full screen',exact:true})).toBeVisible();
+    }
   });
   test('legacy HTML pickers stay inside the frame and Back dismisses the menu',async({page})=>{
     const pkg={...JSON.parse(clock),id:'demo.controls',html:`<select onchange="document.querySelector('output').textContent=this.value"><option>A</option><option disabled>B</option><option>C</option></select><input type="color"><output></output>`};
@@ -476,6 +504,7 @@ test('GitHub listing, invalid packages, cancellation and custom JS isolation',as
   await expect(page.getByRole('dialog')).toContainText('Invalid APE');
   await page.getByRole('dialog').getByText('OK').click();
   await page.evaluate(()=>{XP.launch('apeshop')});
+  await expect(page.locator('.ape-shop .app-status')).toContainText('GitHub Raw');
   await expect(page.locator('.ape-shop article')).toContainText('Counter');
   const install=page.locator('.ape-shop article').getByText('Install',{exact:true});
   await install.click();
@@ -645,4 +674,309 @@ test('link-only games and software are indexed, open LinBrowser and verify direc
     }
   }
   await confirm(page);await expect(page.locator(icon(id))).toBeAttached();
+});
+
+test('route menu remembers the proxy, cross-checks its index and downloads each part just once',async({page})=>{
+  const meta=JSON.parse(clock);
+  const hash=data=>createHash('sha256').update(data).digest('hex');
+  const header=Buffer.from(JSON.stringify({...meta,format:'ape/2',blocks:[{name:'payload',size:4}]}));
+  const start=Buffer.from('APE2....');start.writeUInt32LE(header.length,4);
+  const first=Buffer.concat([start,header]),tail=Buffer.from('demo');
+  const catalog={format:'ape/1',apps:[{...meta,file:'games/route.ape',size:first.length+4,sha256:hash(first),parts:[{size:4,sha256:hash(tail)}]}]};
+  const requests=[];
+  await page.route(/^https:\/\/(gh-proxy\.com|ghproxy\.net|raw\.githubusercontent\.com)\//,async route=>{
+    const url=new URL(route.request().url());
+    const headers={'access-control-allow-origin':'*'};
+    if(url.pathname.endsWith('/index.json'))return route.fulfill({headers,json:catalog});
+    requests.push(url.hostname+url.pathname.slice(url.pathname.lastIndexOf('/')));
+    await route.fulfill({headers,body:url.pathname.endsWith('.1')?tail:first});
+  });
+  await page.evaluate(()=>{XP.launch('apeshop')});
+  const shop=page.locator('.ape-shop');
+  await shop.getByText('Route ▾').click();
+  await page.getByRole('menuitem',{name:/ghproxy.net/}).click();
+  await expect(shop.locator('.app-status')).toContainText('→ ghproxy.net');
+  await page.reload();await page.evaluate(()=>{XP.launch('apeshop')});
+  await expect(shop.locator('.app-status')).toContainText('→ ghproxy.net');
+  await shop.getByText('Install',{exact:true}).click();
+  await expect(page.getByRole('dialog')).toContainText('ghproxy.net');
+  expect(requests.sort()).toEqual(['ghproxy.net/route.ape','ghproxy.net/route.ape.1']);
+  await page.getByRole('dialog').getByText('Cancel').click();
+  await shop.getByText('Route ▾').click();
+  await page.getByRole('menuitem',{name:/GitHub Raw/}).click();
+  await expect(shop.locator('.app-status')).toContainText('→ GitHub Raw');
+});
+
+test('PVZ stages binary chunks, draws a frame, maps touch and desktop keys, and stops on forced close',async({page})=>{
+  await page.route('**/ape-pvz/frame?**',route=>route.fulfill({headers:{'X-Sequence':'1'},body:Buffer.alloc(640*480*4,255)}));
+  await page.evaluate(async raw=>{
+    const meta={...JSON.parse(raw),id:'winoid.pvz',format:'ape/2',widget:false,blocks:[{name:'pvz.zip',size:524290}]};
+    const header=new TextEncoder().encode(JSON.stringify(meta)),length=new Uint32Array([header.length]);
+    await XP.ape.installFile(new Blob(['APE2',length,header,new Uint8Array(524290)]));
+  },clock);
+  await confirm(page);await expect(page.locator(icon('winoid.pvz'))).toBeVisible();
+  await page.evaluate(()=>{
+    window.calls=[];XP.nativeAvailable=true;
+    XP.browserRequest=async(type,{action,data,offset})=>{if(type==='apePvz')calls.push([action,offset,data&&atob(data).length]);return {};};
+    XP.browserPost=(type,{action,op,x,y})=>{if(type==='apePvz')calls.push([action,op,x,y]);};
+    XP.launch('ape-winoid.pvz');
+  });
+  await expect(page.locator('.pvz-loading')).toBeHidden();
+  const screen=page.locator('.pvz-screen');
+  expect(await screen.evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[0])).toBe(255);
+  await screen.click();
+  const calls=await page.evaluate(()=>{
+    for(const type of ['down','up'])XP.desktopInput({action:'key',type,androidKey:'J',apeTarget:'ape-winoid.pvz'});
+    XP.activeWindow.close(true);return window.calls;
+  });
+  expect(calls.slice(1,3)).toEqual([['chunk',0,524288],['chunk',524288,2]]);
+  expect(calls[3][0]).toBe('start');
+  const pointer=calls.find(([action,op])=>action==='input'&&op===2);
+  expect(Math.abs(pointer[2]-320)).toBeLessThan(3);expect(Math.abs(pointer[3]-240)).toBeLessThan(3);
+  expect(calls.slice(-3).map(row=>row.slice(0,3))).toEqual([['input',6,106],['input',7,106],['stop',undefined,undefined]]);
+});
+
+test('Android offline edition assembles the six real PVZ parts even with a stale online catalog',async({page})=>{
+  test.setTimeout(150000);
+  const root='https://appassets.androidplatform.net/assets/www/';
+  await page.addInitScript(()=>{
+    if(window!==top)return;
+    window.WinoidNative={postMessage(raw){
+      const {requestId,type}=JSON.parse(raw);
+      queueMicrotask(()=>WinoidNative.onmessage?.({data:JSON.stringify({requestId,type,ok:true,data:{bundlePvz:true}})}));
+    }};
+  });
+  const loads=[];
+  await page.route(root+'**',async route=>{
+    const file=decodeURIComponent(new URL(route.request().url()).pathname.slice('/assets/www/'.length));
+    if(file==='apeshop/release.json')return route.fulfill({path:'apeshop/index.json'});
+    if(file==='apeshop/index.json'||file==='ape-remote/raw/index.json')return route.fulfill({path:'apeshop/bundled.json'});
+    if(/^apeshop\/games\/植物大战僵尸\.ape(\.\d+)?$/.test(file)){
+      loads.push(file);return route.fulfill({path:file});
+    }
+    if(file.startsWith('ape-remote/'))return route.abort();
+    return route.fulfill({response:await page.request.get('/'+file)});
+  });
+  await page.goto(root+'index.html');
+  await page.evaluate(()=>{XP.launch('apeshop')});
+  const shop=page.locator('.ape-shop');
+  await expect(shop.locator('.app-status')).toContainText('GitHub Raw',{timeout:15000});
+  const row=shop.locator('article').filter({hasText:'植物大战僵尸'});
+  await expect(row).toContainText('available offline');
+  await row.getByText('Install',{exact:true}).click();
+  await expect(page.getByRole('dialog')).toContainText('winoid.pvz',{timeout:90000});
+  expect(new Set(loads).size).toBe(6);
+  await confirm(page);
+  await expect(page.locator(icon('winoid.pvz'))).toBeAttached({timeout:20000});
+  await page.unrouteAll({behavior:'wait'});
+});
+
+test('local installer accepts upper-case .APE reported as audio, shows completion and opens app',async({page},testInfo)=>{
+  await page.evaluate(()=>{XP.launch('apeshop')});
+  const picker=page.locator('.ape-shop input[type=file]');
+  await expect(picker).toHaveAttribute('accept','.ape,application/x-winoid-ape');
+  await picker.setInputFiles({name:'计时器.APE',mimeType:'audio/ape',buffer:Buffer.from(clock)});
+  await expect(page.getByRole('dialog')).toContainText('计时器.APE');
+  await confirm(page);
+  await expect(page.locator('.ape-job progress')).toBeVisible();
+  const receipt=page.locator('.ape-job[data-done]');
+  await expect(receipt).toContainText('Installation complete');
+  await page.screenshot({path:testInfo.outputPath('completed.png')});
+  await receipt.getByText('Open',{exact:true}).click();
+  await expect(page.locator(app('winoid.clock'))).toBeVisible();
+  await expect(receipt).toHaveCount(0);
+});
+
+test('Explorer shows real read progress and clears it on cancellation, success and corrupt files',async({page},testInfo)=>{
+  await page.evaluate(base64=>{
+    const binary=atob(base64);
+    XP.storage.read=async ({session,id,apeOffset})=>{
+      if(id==='bad')return {session,encoding:'base64',base64:btoa('nope'),totalBytes:4};
+      if(apeOffset)await new Promise(resolve=>window.resumeRead=resolve);
+      return {session,encoding:'base64',totalBytes:binary.length,base64:btoa(apeOffset?binary.slice(apeOffset):binary.slice(0,binary.length/2))};
+    };
+    window.openApe=(id='ok')=>{XP.openPhoneStorageEntry('abc',{id,name:'测试安装.APE',kind:'file'});};
+    openApe();
+  },Buffer.from(clock).toString('base64'));
+  for(const cancel of [true,false]){
+    const card=page.locator('.ape-job');
+    await expect(card).toContainText('50%');
+    await expect(card).toContainText('测试安装.APE');
+    if(cancel)await page.screenshot({path:testInfo.outputPath('progress.png')});
+    await page.evaluate(()=>resumeRead());
+    await expect(page.getByRole('dialog')).toContainText('测试安装.APE');
+    await expect(card).toHaveCount(0);
+    if(cancel){await page.getByRole('dialog').getByText('Cancel').click();await page.evaluate(()=>openApe());}
+    else await confirm(page);
+  }
+  await expect(page.locator('.ape-job')).toContainText('Installation complete');
+  await page.getByRole('button',{name:'Dismiss',exact:true}).click();
+  await page.evaluate(()=>openApe('bad'));
+  await expect(page.getByRole('dialog')).toContainText('Invalid APE');
+  await expect(page.locator('.ape-job')).toHaveCount(0);
+});
+
+test('PVZ falls back to the trusted bridge when WebView rejects the frame URL', async({page})=>{
+  await page.route('**/ape-pvz/frame?**', route=>route.fulfill({status:403,body:''}));
+  await page.evaluate(()=>{
+    XP.nativeAvailable=true;
+    window.offsets=[];
+    XP.browserRequest=async(type,{action,offset,last})=>{
+      if(action==='prepare')return {cached:true};
+      if(action!=='frame'||last==='5')return {};
+      offsets.push(offset);
+      const size=Math.min(320*1024,640*480*4-offset);
+      return {data:btoa('Z'.repeat(size)),sequence:5,more:offset+size<640*480*4};
+    };
+    XP.launchPvz({name:'PVZ',id:'winoid.pvz'},async()=>({resources:{'pvz.zip':new Blob(['test'])}}));
+  });
+  await expect(page.locator('.pvz-loading')).toBeHidden();
+  expect(await page.evaluate(()=>offsets)).toEqual([0,327680,655360,983040]);
+  expect(await page.locator('.pvz-screen').evaluate(c=>c.getContext('2d').getImageData(639,479,1,1).data[0])).toBe(90);
+});
+
+test('PVZ identifies an early native exit and stops polling',async({page})=>{
+  await page.route('**/ape-pvz/frame?**',route=>route.fulfill({status:404,body:''}));
+  await page.evaluate(()=>{
+    XP.nativeAvailable=true;
+    window.stops=0;
+    XP.browserRequest=async(type,{action})=>action==='frame'?{ended:true,code:159,frames:0}:{cached:true};
+    XP.browserPost=(type,{action})=>{if(action==='stop')stops++;};
+    XP.launchPvz({name:'PVZ',id:'winoid.pvz'},async()=>({resources:{'pvz.zip':new Blob(['test'])}}));
+  });
+  await expect(page.locator('.pvz-loading')).toContainText('System call rejected. Exit code 159 · Frames 0');
+  expect(await page.evaluate(()=>stops)).toBe(1);
+});
+
+test('PVZ uses native GPU frames and changes speed without restarting',async({page})=>{
+  await page.evaluate(()=>{
+    XP.nativeAvailable=true;window.pvzCalls=[];
+    XP.browserRequest=async(type,message)=>{
+      pvzCalls.push({type,...message});
+      if(message.action==='prepare')return {cached:true};
+      if(message.action==='start')return {renderer:'android'};
+      return {mode:'android',frames:120,fps:59.5,renderer:'Test GPU',performanceHint:true};
+    };
+    XP.browserPost=(type,message)=>pvzCalls.push({type,...message});
+    XP.launchPvz({name:'PVZ',id:'winoid.pvz'},async()=>({resources:{'pvz.zip':new Blob(['test'])}}));
+  });
+  await expect(page.locator('.pvz-loading')).toBeHidden();
+  await expect(page.locator('.pvz-info')).toHaveText('Android GLES · 59.5 FPS · 1×');
+  await expect.poll(()=>page.evaluate(()=>pvzCalls.filter(call=>call.type==='apePvzLayout').length)).toBeGreaterThan(0);
+  await page.locator('.pvz-select').nth(1).selectOption('2000');
+  await expect(page.locator('.pvz-info')).toContainText('2×');
+  const calls=await page.evaluate(()=>pvzCalls);
+  expect(calls.filter(call=>call.action==='start')).toHaveLength(1);
+  expect(calls.find(call=>call.action==='configure').speed).toBe(2000);
+  expect(calls.some(call=>call.action==='frame'||call.action==='chunk')).toBe(false);
+  await page.evaluate(()=>XP.activeWindow.close(true));
+});
+
+test('PVZ automatically falls back to CPU when native GPU exits',async({page})=>{
+  await page.route('**/ape-pvz/frame?**',route=>route.fulfill({headers:{'X-Sequence':'1'},body:Buffer.alloc(640*480*4,127)}));
+  await page.evaluate(()=>{
+    XP.nativeAvailable=true;window.renderers=[];
+    XP.browserRequest=async(type,message)=>{
+      if(message.action==='prepare')return {cached:true};
+      if(message.action==='start'){renderers.push(message.renderer);return {renderer:message.renderer};}
+      return {ended:true,code:73,frames:0,issue:'graphics'};
+    };
+    XP.browserPost=()=>{};
+    XP.launchPvz({name:'PVZ',id:'winoid.pvz'},async()=>({resources:{'pvz.zip':new Blob(['test'])}}));
+  });
+  await expect(page.locator('.pvz-loading')).toBeHidden();
+  expect(await page.evaluate(()=>renderers)).toEqual(['android','software']);
+  expect(await page.locator('.pvz-screen').evaluate(canvas=>canvas.getContext('2d').getImageData(0,0,1,1).data[0])).toBe(127);
+  await page.evaluate(()=>XP.activeWindow.close(true));
+});
+
+test('PVZ explicit GPU selection reports failure without switching renderers',async({page})=>{
+  await page.evaluate(()=>{
+    XP.nativeAvailable=true;XP.saveSetting('pvzOptions',{renderer:'android'});window.renderers=[];
+    XP.browserRequest=async(type,message)=>{
+      if(message.action==='prepare')return {cached:true};
+      if(message.action==='start'){renderers.push(message.renderer);return {renderer:message.renderer};}
+      return {ended:true,code:73,frames:0,issue:'graphics'};
+    };
+    XP.browserPost=()=>{};
+    XP.launchPvz({name:'PVZ',id:'winoid.pvz'},async()=>({resources:{'pvz.zip':new Blob(['test'])}}));
+  });
+  await expect(page.locator('.pvz-loading')).toContainText('Graphics initialization failed. Exit code 73 · Frames 0');
+  expect(await page.evaluate(()=>renderers)).toEqual(['android']);
+  await page.evaluate(()=>XP.activeWindow.close(true));
+});
+
+for(const theme of ['xp','win12'])test(`PVZ ${theme} controls stay in the titlebar and remain accessible in fullscreen`,async({page},testInfo)=>{
+  await page.evaluate(theme=>{
+    XP.saveSetting('theme',theme);XP.applySettings();XP.nativeAvailable=true;
+    XP.browserRequest=async(type,message)=>{
+      if(message.action==='prepare')return {cached:true};
+      if(message.action==='start')return {renderer:'android'};
+      return {mode:'android',frames:1,fps:60,renderer:'Test GPU'};
+    };
+    XP.browserPost=()=>{};
+    XP.launchPvz({name:'Plants vs. Zombies',id:'winoid.pvz'},async()=>({resources:{'pvz.zip':new Blob(['test'])}}));
+  },theme);
+  const win=page.locator('[data-window-id="ape-winoid.pvz"]'),header=win.locator('.xp-titlebar');
+  await expect(page.locator('.pvz-loading')).toBeHidden();
+  await expect(header.locator('.pvz-tools')).toBeVisible();
+  await expect(win.locator('.xp-window-body .pvz-tools')).toHaveCount(0);
+  for(const node of [header.locator('.pvz-fullscreen'),header.getByRole('combobox',{name:'Renderer. Changing it restarts the game'}),header.locator('.win-min')]){
+    const bounds=await node.boundingBox(),row=await header.boundingBox();
+    expect(bounds.y).toBeGreaterThanOrEqual(row.y);expect(bounds.y+bounds.height).toBeLessThanOrEqual(row.y+row.height+1);
+  }
+  const before=await win.boundingBox();
+  await header.getByRole('combobox',{name:'Renderer. Changing it restarts the game'}).click();await page.keyboard.press('Escape');
+  expect(await win.boundingBox()).toEqual(before);
+  await page.screenshot({path:testInfo.outputPath('pvz-titlebar.png')});
+  await header.locator('.pvz-fullscreen').click();
+  await expect(win).toHaveClass(/desktop-fullscreen/);
+  await expect(header.locator('.pvz-fullscreen')).toBeVisible();
+  await expect(header.locator('.win-menu')).toBeVisible();
+  await header.locator('.win-menu').click();
+  await page.getByRole('menuitem',{name:'Exit full screen',exact:true}).click();
+  await expect(win).not.toHaveClass(/desktop-fullscreen/);
+  await header.locator('.win-min').click();await expect(win).toBeHidden();
+  await page.evaluate(()=>XP.getWindow('ape-winoid.pvz').focus());await expect(win).toBeVisible();
+});
+
+test('PVZ narrow titlebar offers renderer and speed controls beside minimize',async({page})=>{
+  await page.setViewportSize({width:380,height:700});
+  await page.evaluate(()=>{
+    XP.nativeAvailable=true;window.pvzCalls=[];
+    XP.browserRequest=async(type,message)=>{
+      pvzCalls.push(message);
+      if(message.action==='prepare')return {cached:true};
+      if(message.action==='start')return {renderer:'android'};
+      return {mode:'android',frames:1,fps:60};
+    };
+    XP.browserPost=()=>{};
+    XP.launchPvz({name:'PVZ',id:'winoid.pvz'},async()=>({resources:{'pvz.zip':new Blob(['test'])}}));
+  });
+  await expect(page.locator('.pvz-loading')).toBeHidden();
+  const win=page.locator('[data-window-id="ape-winoid.pvz"]');
+  const edge=await win.locator('.resize-e').boundingBox();
+  const distance=await page.evaluate(()=>(XP.getWindow('ape-winoid.pvz').box.width-340)*XP.scale);
+  await page.mouse.move(edge.x+edge.width/2,edge.y+edge.height/2);await page.mouse.down();
+  await page.mouse.move(edge.x+edge.width/2-distance,edge.y+edge.height/2);await page.mouse.up();
+  await expect(win.getByRole('combobox',{name:'Renderer. Changing it restarts the game'})).toBeHidden();
+  await expect(win.locator('.win-min')).toBeVisible();
+  await win.locator('.win-menu').click();
+  await expect(page.getByRole('menuitem',{name:'Renderer: Android GPU',exact:true})).toBeVisible();
+  await page.getByRole('menuitem',{name:'Speed: 3×',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>pvzCalls.find(call=>call.action==='configure')?.speed)).toBe(3000);
+  expect(await page.evaluate(()=>pvzCalls.filter(call=>call.action==='start').length)).toBe(1);
+});
+
+test('PVZ GPU setup error identifies display initialization instead of storage',async({page})=>{
+  await page.evaluate(()=>{
+    XP.nativeAvailable=true;XP.saveSetting('pvzOptions',{renderer:'android'});
+    XP.browserRequest=async(type,message)=>{
+      if(message.action==='prepare')return {cached:true};
+      throw Object.assign(new Error('pvz_gpu_unavailable'),{code:'pvz_gpu_unavailable'});
+    };
+    XP.browserPost=()=>{};
+    XP.launchPvz({name:'PVZ',id:'winoid.pvz'},async()=>({resources:{'pvz.zip':new Blob(['test'])}}));
+  });
+  await expect(page.locator('.pvz-loading')).toContainText('Android GPU display initialization failed. Try CPU compatibility mode.');
 });

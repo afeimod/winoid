@@ -24,3 +24,6 @@ keystore.properties
 
 # Keep the checked-in official Gradle wrapper
 !gradle/wrapper/gradle-wrapper.jar
+
+# Supplied Linux game input, packed separately into APE2
+/pvz/

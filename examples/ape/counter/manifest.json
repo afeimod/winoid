@@ -1,0 +1,7 @@
+{
+  "id": "demo.counter",
+  "name": "计数器",
+  "version": "1.0.0",
+  "category": "tools",
+  "description": "点击计数，自动保存进度。"
+}

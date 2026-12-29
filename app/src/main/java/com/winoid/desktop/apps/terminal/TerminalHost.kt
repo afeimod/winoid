@@ -25,6 +25,7 @@ object TerminalHost {
         attach(context)
         this.onDesktopCommand = onDesktopCommand
         Thread({
+            runCatching { com.winoid.desktop.Arm64Environment.prepare(this.context) }
             TermuxBootstrapInstaller.migrateIfNeeded(this.context)
             TermuxBootstrapInstaller.refreshX11Env(this.context)
             TermuxBootstrapInstaller.ensureRescueLibs(this.context)

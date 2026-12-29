@@ -19,6 +19,14 @@
 .ape-shop .app-status {margin-top:4px;padding:4px 8px;color:#394b62}
 .ape-window .xp-window-body {padding:0;overflow:hidden;background:white}
 .ape-frame {display:block;width:100%;height:100%;border:0}
+.ape-title-actions {display:flex;flex:none;align-items:center;gap:3px;color:inherit;text-shadow:none}
+#screen .ape-title-actions .ape-title-button {display:grid;place-items:center;flex:none;width:24px;height:24px;min-width:24px;padding:3px;border:1px solid transparent;border-radius:4px;color:inherit;background:transparent;box-shadow:none;touch-action:manipulation}
+.ape-title-button svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#screen .ape-title-actions .ape-title-button:is(:hover,[aria-pressed=true]):enabled {background:#819cbd40;border-color:#96abda60}
+.ape-title-button:focus-visible {outline:2px solid currentColor;outline-offset:-2px}
+.ape-title-button:disabled {opacity:.4}
+#screen [data-window-id="ape-winoid.pal"].desktop-fullscreen > .xp-titlebar {display:flex;position:absolute;top:6px;right:6px;z-index:2;padding:3px;border-radius:6px;background:#102e32;color:#fff9df}
+#screen [data-window-id="ape-winoid.pal"].desktop-fullscreen > .xp-titlebar > :not(.ape-title-actions) {display:none}
 .ape-widget {position:absolute;z-index:2;touch-action:none;cursor:move;user-select:none}
 .ape-widget iframe {pointer-events:none}
 .ape-grip {position:absolute;right:0;bottom:0;width:23px;height:23px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 55%,#637e96 56% 60%,#fff 61% 65%,#637e96 66% 70%,#fff 71% 75%,#637e96 76% 80%,transparent 81%)}
@@ -30,3 +38,52 @@
 #screen[data-mode=dark] .ape-item:hover {background:#333d46}
 #screen[data-mode=dark] .ape-item strong {color:#a2d6ff}
 #screen[data-mode=dark] .ape-shop :is(p,small,.app-status) {color:#d3dde7}
+.pvz-window {position:relative;width:100%;height:100%;background:#090e12;overflow:hidden}
+.pvz-screen {transform:scaleY(-1);touch-action:none;outline:none}
+.pvz-loading:not([hidden]) {position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px;color:white;background:#112339;font-size:15px}
+.ape-jobs {position:absolute;z-index:2000000;left:50%;top:12px;transform:translateX(-50%);width:min(380px,94%);display:grid;gap:6px;pointer-events:none}
+.ape-job {display:flex;align-items:center;gap:10px;padding:11px 12px;background:linear-gradient(#fff,#f3f7ff);color:#123a76;border:1px solid #2861b6;border-top:4px solid #1966de;border-radius:7px;box-shadow:0 6px 24px #10203a45;font-size:12px;text-align:left;animation:ape-arrive .18s ease-out}
+.ape-job>img {width:34px;height:34px;object-fit:contain}
+.ape-job-info {flex:1;min-width:0;display:grid;gap:4px}
+.ape-job-info strong {font-size:14px}
+.ape-job-info span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ape-job-info small:empty {display:none}
+.ape-job progress {height:10px;width:100%;border:0;border-radius:5px;overflow:hidden;appearance:none}
+.ape-job progress::-webkit-progress-bar {background:#bbcae35c}
+.ape-job progress::-webkit-progress-value {background:linear-gradient(#92e989,#33ac42);border-radius:5px;transition:width .14s}
+.ape-job progress:indeterminate::-webkit-progress-bar {background:linear-gradient(100deg,transparent 30%,#2d8ded 50%,transparent 70%) 100% 0/240% 100% #b6cee955;animation:ape-read 1.1s linear infinite}
+.ape-job[data-done] {border-top-color:#27a664}
+.ape-job button {pointer-events:auto;min-width:44px;padding-inline:7px}
+.ape-job .ape-job-close {background:none;color:inherit;border:none;font-size:19px;min-width:26px}
+[data-theme=win12] .ape-job {border:1px solid #809adb75;border-radius:15px;background:#f7fafffa;color:#172945}
+[data-theme=win12][data-mode=dark] .ape-job {background:#232941fa;color:#f1f5ff}
+.ape-job[data-done] strong {color:#18834e}
+[data-mode=dark] .ape-job[data-done] strong {color:#70ebb4}
+@keyframes ape-read {to{background-position:0 0}}
+@keyframes ape-arrive {from{opacity:0;transform:translateY(-10px)}}
+.xpf-reduce-motion .ape-job,.xpf-reduce-motion .ape-job progress:indeterminate::-webkit-progress-bar {animation:none}
+
+[data-window-id="ape-winoid.pvz"] > .xp-titlebar {container-type:inline-size}
+.pvz-tools {display:flex;flex:none;align-items:center;gap:3px;min-width:0;max-width:72%;color:inherit;text-shadow:none;font-weight:400}
+.pvz-control {flex:none;width:112px;min-width:0;display:grid}
+.pvz-speed-control {width:50px}
+.pvz-control .xp-control-host {width:100%}
+.pvz-select {flex:none;max-width:112px;min-width:0;height:23px;padding:0 3px;font:11px Tahoma,Arial,sans-serif;color:#172742;background:#f3f6ff;border:1px solid #9aa9c6;border-radius:4px;touch-action:manipulation}
+.pvz-info {min-width:0;max-width:175px;overflow:hidden;text-overflow:ellipsis;font-size:10px;white-space:nowrap;padding:0 3px}
+#screen .pvz-tools .xp-button {flex:none;height:23px;min-height:23px;min-width:23px;padding:0 4px;white-space:nowrap;font:11px Tahoma,Arial,sans-serif;color:inherit;text-shadow:none;background:transparent;border:1px solid transparent;box-shadow:none}
+#screen .pvz-tools .xp-button:hover,#screen .pvz-tools .xp-button[aria-pressed=true] {background:#819cbd40;border-color:#96abda60}
+.pvz-tools :is(button,select):focus-visible {outline:2px solid currentColor;outline-offset:-2px}
+#screen .pvz-tools .xp-control-button {padding-right:20px;border-color:#96abda70}
+[data-window-id="ape-winoid.pvz"] .window-controls {flex:none}
+@container (max-width:680px) {.pvz-info {display:none}}
+@container (max-width:540px) {#screen .pvz-tools .pvz-boost {display:none}}
+@container (max-width:450px) {.pvz-tools .pvz-control {display:none}}
+#screen [data-window-id="ape-winoid.pvz"].desktop-fullscreen > .xp-titlebar {display:flex;position:absolute;top:6px;right:6px;z-index:2;width:76px;padding:3px;max-width:calc(100% - 12px);border-radius:6px;background:#132238;color:white}
+#screen [data-window-id="ape-winoid.pvz"].desktop-fullscreen > .xp-titlebar > :not(.pvz-tools):not(.window-controls),
+#screen [data-window-id="ape-winoid.pvz"].desktop-fullscreen .window-controls > :not(.win-menu),
+#screen [data-window-id="ape-winoid.pvz"].desktop-fullscreen .pvz-tools > :not(.pvz-fullscreen) {display:none}
+.pvz-loading {pointer-events:none}
+.arm64-panel {padding:16px;overflow:auto;height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
+.arm64-panel p {margin:0;line-height:1.5}
+.arm64-panel pre {user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;min-height:100px;padding:12px;background:#112238;color:#d9eeff;border-radius:8px}
+.arm64-actions {display:flex;gap:8px;flex-wrap:wrap}

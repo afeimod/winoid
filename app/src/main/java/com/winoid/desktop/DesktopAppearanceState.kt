@@ -14,6 +14,11 @@ internal object DesktopAppearanceState {
     var current by mutableStateOf<DesktopAppearanceMetrics?>(null)
         private set
 
+    var activation by mutableStateOf(0)
+    var modern by mutableStateOf(false)
+        private set
+    var dark by mutableStateOf(false)
+        private set
     var reduceMotion by mutableStateOf(false)
         private set
 
@@ -24,6 +29,8 @@ internal object DesktopAppearanceState {
             number(message, "scale"), number(message, "fontScale"),
             number(viewport, "width"), number(viewport, "height"), desktopWidthPx
         )
+        modern = message.optString("theme") == "win12"
+        dark = modern && message.optString("mode") == "dark"
         reduceMotion = message.optBoolean("reduceMotion")
         current = next
         return JSONObject().put("scale", next.scale.toDouble()).put("fontScale", next.fontScale.toDouble())

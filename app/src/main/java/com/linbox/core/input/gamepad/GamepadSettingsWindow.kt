@@ -127,8 +127,8 @@ fun GamepadSettingsWindow(modifier: Modifier = Modifier) {
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val screenWpx = with(density) { maxWidth.toPx() }
-        val screenHpx = with(density) { maxHeight.toPx() }
+        val screenWpx = constraints.maxWidth.toFloat()
+        val screenHpx = constraints.maxHeight.toFloat()
 
         // ===== 悬浮窗拖动位移（标题栏拖拽；v6.2 居中基准，钳制在屏内） =====
         var winOffset by remember { mutableStateOf(Offset.Zero) }

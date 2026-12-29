@@ -66,5 +66,7 @@ for abi in a.abis.split(','):
     flags = [f'--target={triple}26', '-O2', '-Wall', '-Wextra', '-Wl,-z,max-page-size=16384', '-Wl,--build-id=sha1']
     subprocess.run(common + flags + ['-fPIC', '-shared', str(source/'termux.c'), str(source/'linbox_bridge.c'), '-o', str(dest/'libtermux.so')], check=True)
     subprocess.run(common + flags + ['-fPIE', '-pie', str(source/'linbox_reprefix.c'), '-o', str(dest/'liblinbox_reprefix.so')], check=True)
-    print(f'{abi}: PTY JNI + executable reprefix built', flush=True)
+    subprocess.run(common + flags + ['-fPIC', '-shared', str(ROOT/'app/src/main/cpp/gles/renderer.c'), '-o', str(dest/'libwinoid_gles.so'), '-lEGL', '-lGLESv2', '-landroid', '-llog'], check=True)
+    subprocess.run(common + flags + ['-fPIE', '-pie', str(ROOT/'app/src/main/cpp/gles/arm64-runner.c'), '-o', str(dest/'libwinoid_arm64_runner.so')], check=True)
+    print(f'{abi}: PTY, ARM64 launcher and GLES renderer built', flush=True)
 print(f'NDK={ndk}; host={platform.machine()}; compiler={common[0]}; output={output}')

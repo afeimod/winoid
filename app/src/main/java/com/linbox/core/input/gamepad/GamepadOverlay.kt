@@ -139,8 +139,10 @@ fun GamepadOverlayContent() {
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val screenWpx = with(LocalDensity.current) { maxWidth.toPx() }
-        val screenHpx = with(LocalDensity.current) { maxHeight.toPx() }
+        // Desktop scale can change while BoxWithConstraints still has its first
+        // measure density. Normalized pad coordinates always use physical pixels.
+        val screenWpx = constraints.maxWidth.toFloat()
+        val screenHpx = constraints.maxHeight.toFloat()
 
         // ===== 手柄元素 =====
         GamepadController.elements.forEach { element ->
@@ -238,7 +240,7 @@ private fun GamepadElementHost(
     val tapSelect = editMode || settingsOpen
     val selected = GamepadController.selectedElementId == element.id
 
-    var editDrag by remember { mutableStateOf(Offset.Zero) }
+    var editDrag by remember(screenWpx, screenHpx) { mutableStateOf(Offset.Zero) }
 
     Box(
         modifier = Modifier
@@ -276,7 +278,7 @@ private fun GamepadElementHost(
                 if (editMode) {
                     // key 必须含 posX/posY：否则手势闭包捕获的是首次组合时的旧基准点，
                     // 拖动一次后元素会跳回旧位置附近（“乱跑”的根因）
-                    Modifier.pointerInput(element.id, element.posX, element.posY) {
+                    Modifier.pointerInput(element.id, element.posX, element.posY, screenWpx, screenHpx) {
                         detectDragGestures(
                             onDrag = { change, amount ->
                                 change.consume()

@@ -96,3 +96,14 @@ test('display scaling fits wide and portrait viewports at both limits', async ({
     }
   }
 });
+
+test('floating menu receives XP and Win12 light/dark and reduced motion', async ({page})=>{
+  await ready(page,true);
+  for (const [theme,mode,reduceMotion] of [['win12','dark',true],['win12','light',false],['xp','light',false]]) {
+    await page.evaluate(data=>{
+      for(const [key,value] of Object.entries(data))XP.saveSetting(key,value);
+      XP.applySettings();
+    },{theme,win12Mode:mode,reduceMotion});
+    await expect.poll(()=>page.evaluate(()=>appearanceCalls.at(-1))).toMatchObject({theme,mode,reduceMotion});
+  }
+});

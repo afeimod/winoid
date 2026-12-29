@@ -23,16 +23,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -45,8 +44,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.rotate
+import com.winoid.desktop.DesktopAppearanceState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,7 +60,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Fill
@@ -91,43 +92,30 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlin.math.roundToInt
 
-/**
- * v3.2.23（用户问题 4）：虚拟手柄常驻悬浮球。
- *
- * 替代旧迷你工具条（⚙✎✕ 三按钮，已移除）—— 手柄的所有控制收拢到一个
- * 炫彩半透明圆球（默认右上角，可拖到任意边缘）：
- *
- * - **单击**：展开/收起控制菜单（显示/收起手柄、手柄设置、编辑布局、
- *   保存/读取 .vgp 配置、关闭手柄）；
- * - **拖动**：移动悬浮球位置（松手持久化进 gamepad_config v3 的
- *   ballX/ballY）；
- * - 菜单展开时点菜单外任意处收起，原点击继续交给桌面窗口。
- *
- * **v3.4.6（用户："保存和读取配置应该在悬浮球主菜单位置啊，不应该放
- * 在编辑界面啊，因为读取配置后才可以编辑对应配置啊"）**：
- * - 「保存配置 / 读取配置（.vgp）」从手柄设置面板顶栏（v3.4.5 位置，
- * 编辑界面内）迁入**主菜单**——先读取配置、再编辑对应配置，层级与
- * 实际流程一致（读写逻辑见 [rememberGamepadProfileIo]）；
- * - 菜单列表重制（用户："换个好看好点击的方式"）：带标题头的圆角卡
- * 片、每项配彩色圆底**矢量自绘图标**（Canvas 画线，零字体字形依赖）、
- * 行高 ≥50dp 大触摸目标、分组细分隔线、危险项（关闭手柄）独立分区。
- *
- * 命中登记（缺一不可，否则球/菜单的触摸会被各输入层误吞或误穿透）： * - `GamepadController.registerToolbarHit`（球本体）：X11 智能触摸桥
- *   （SmartTouchBridge.filterPadPointers）按 isOverPadUi 剥离落在球上的
- *   指针 —— 不登记则按住球的手指会被当成屏幕手势，菜单点不到；
- * - `GamepadController.registerMenuHit`（展开菜单）：同上；
- * - `TrackpadRouter.registerPassthrough("gpBall", …)`：触控板模式下
- *   真实手指直触球/菜单（不当成手势）；
- * - `WindowFocusHook.raiseAt` / `TrackpadRouter.onMotionEvent` 侧按
- *   isOverPadUi 直判（v3.2.23），不依赖这里的登记时机。
- *
- * 生命周期：gamepadEnabled=false 时整体退场（含球）——「关闭手柄」即
- * 完全退出，设置页/通知快捷开关可重新开启。
- */
+private class BallPalette(val modern: Boolean, val dark: Boolean) {
+    val panel = when { dark -> Color(0xFF202235); modern -> Color(0xFFF0F3FF); else -> Color(0xFFECE9D8) }
+    val text = if (dark) Color(0xFFF3F5FF) else Color(0xFF172742)
+    val accent = when { dark -> Color(0xFFA7C6FF); modern -> Color(0xFF4356C4); else -> Color(0xFF125ACA) }
+    val edge = if (modern) text.copy(alpha = 0.15f) else Color(0xFF1352B7)
+    val shape = RoundedCornerShape(if (modern) 20.dp else 9.dp)
+    val tile = RoundedCornerShape(if (modern) 13.dp else 5.dp)
+    val header = Brush.verticalGradient(when {
+        dark -> listOf(Color(0xFF303550), panel)
+        modern -> listOf(Color(0xFFDFE6FF), panel)
+        else -> listOf(Color(0xFF529AFF), Color(0xFF1066EB), Color(0xFF0545BD))
+    })
+}
+
+@Composable
+private fun ballPalette(): BallPalette {
+    val modern = DesktopAppearanceState.modern
+    val dark = DesktopAppearanceState.dark
+    return remember(modern, dark) { BallPalette(modern, dark) }
+}
+
 @Composable
 fun GamepadFloatingBall(onPersistConfig: (() -> Unit)? = null) {
-    // v5.0（用户："悬浮球不要更改大小，现在就行"）：悬浮球以系统基础密度
-    // 渲染 —— 全局 UI 缩放（150% 档）只作用于管理界面，球体 54dp 恒定。
+
     KeepBaseDensity {
         GamepadFloatingBallContent(onPersistConfig)
     }
@@ -156,29 +144,17 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
     val inBrowser = com.linbox.apps.browser.BrowserQuickBus.available
     val x11State by X11WindowController.state.collectAsState()
 
-    var expanded by remember { mutableStateOf(false) }
-    var pressed by remember { mutableStateOf(false) }
-    var dragOffset by remember { mutableStateOf(Offset.Zero) }
-    // The browser shortcut list can be much taller than the old estimate. Keep
-    // the real panel bounds so position is recomputed after Compose measures it.
+    val activation = DesktopAppearanceState.activation
+    val palette = ballPalette()
+    val still = DesktopAppearanceState.reduceMotion
+    var expanded by remember(activation) { mutableStateOf(false) }
+    var pressed by remember(activation) { mutableStateOf(false) }
     var measuredMenuSize by remember { mutableStateOf(IntSize.Zero) }
-
-    // 闭包内保持最新引用（拖动结束时读取基准位置）
-    val baseX by rememberUpdatedState(GamepadController.ballPosX)
-    val baseY by rememberUpdatedState(GamepadController.ballPosY)
-
-    // Enlarged for clearer reach/tap targets on large desktop displays.
     val ballSize = 42.dp
-    // 按压反馈
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.86f else 1f,
-        animationSpec = tween(120), label = "gpBallPress"
-    )
-    // 展开/收起时球心的强调色
-    val coreColor by animateColorAsState(
-        targetValue = if (expanded) Color(0xFFFFF7AD) else Color(0xB3FFFFFF),
-        animationSpec = tween(180), label = "gpBallCore"
-    )
+    val pressScale by animateFloatAsState(if (pressed) 0.89f else 1f,
+        animationSpec = tween(if (still) 0 else 110), label = "gpBallPress")
+    val turn by animateFloatAsState(if (expanded) 90f else 0f,
+        animationSpec = tween(if (still) 0 else 210), label = "gpBallTurn")
 
     // 退场清理：注销球/菜单命中与直通区（防陈旧矩形吞掉后续正常触摸）
     DisposableEffect(Unit) {
@@ -189,46 +165,35 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        // Embedded windows can be measured smaller than the ball during attach/resize.
-        // Keep coerceIn's upper bound non-negative even for a 0–1 px viewport.
-        val freeWpx = with(density) { (maxWidth - ballSize).toPx() }.coerceAtLeast(0f)
-        val freeHpx = with(density) { (maxHeight - ballSize).toPx() }.coerceAtLeast(0f)
+        // The first measure can use Android density before desktop scaling arrives.
+        // Keep positions in physical pixels and derive menu dp using one density.
+        val screenWpxTotal = constraints.maxWidth.toFloat()
+        val screenHpxTotal = constraints.maxHeight.toFloat()
+        val viewportWidthDp = with(density) { screenWpxTotal.toDp() }
+        val viewportHeightDp = with(density) { screenHpxTotal.toDp() }
+        val ballPx = with(density) { ballSize.roundToPx().toFloat() }
+        val freeWpx = (screenWpxTotal - ballPx).coerceAtLeast(0f)
+        val freeHpx = (screenHpxTotal - ballPx).coerceAtLeast(0f)
         // Use the actual constrained viewport shape, not a fixed dp height:
         // desktop density scaling can make a physical landscape display report
         // >460dp while it is still a short, wide viewport.
         val splitPanels = GamepadFloatingBallLayoutPolicy.shouldSplitPanels(
-            viewportWidth = maxWidth.value,
-            viewportHeight = maxHeight.value,
+            viewportWidth = viewportWidthDp.value,
+            viewportHeight = viewportHeightDp.value,
             hasBrowserItems = inBrowser
         )
         // Leave each three-column group enough width for circular buttons and
         // short captions; the viewport cap still governs narrow embedded windows.
-        val menuWidth = (if (splitPanels) 420.dp else 220.dp).coerceAtMost((maxWidth - 12.dp).coerceAtLeast(1.dp))
+        val menuWidth = (if (splitPanels) 506.dp else 258.dp).coerceAtMost((viewportWidthDp - 12.dp).coerceAtLeast(1.dp))
         val menuWpx = with(density) { menuWidth.toPx() }
-        val ballPx = with(density) { ballSize.toPx() }
 
-        // 球左上角（px）：基准（归一化）+ 拖动瞬态，钳制在屏内
-        fun clampedPos(): Offset {
-            val x = freeWpx * baseX + dragOffset.x
-            val y = freeHpx * baseY + dragOffset.y
-            return Offset(x.coerceIn(0f, freeWpx), y.coerceIn(0f, freeHpx))
-        }
+        // Recompute the corner after final layout. Imported profiles never move the ball.
+        val margin = with(density) { 9.dp.roundToPx().toFloat() }
+        var moved by remember(activation, freeWpx, freeHpx) { mutableStateOf<Offset?>(null) }
+        val inset = GamepadFloatingBallLayoutPolicy.cornerInset(freeWpx, freeHpx, margin)
+        val corner = Offset(freeWpx - inset.x, inset.y)
+        val pos = moved ?: corner
 
-        val pos = clampedPos()
-
-        // ==============================================================
-        // v3.4.5（用户：菜单位置不对 + 撞进右侧按键弧区）：菜单定位重写。
-        // 旧版：菜单中心对球心，仅 coerce 屏内 —— 球在右上角时菜单贴死
-        // 屏右缘（圆角被截断，截图实证），且向下展开正撞进 M/3/U 按键
-        // 弧区（截图实证 y:145-435 压满按键列）。
-        // 新版三步：
-        //  1) 水平【向内展开】：球在右半屏 → 菜单右缘对球右缘（向左），
-        //     左半屏 → 菜单左缘对球左缘（向右），永不贴边截断；
-        //  2) 垂直两候选（球下 / 球上）：矩形级碰撞检测 —— 候选菜单矩形
-        //     四角+中心共 5 点任一落在手柄元素命中区内则判碰撞（点级采样
-        //     对圆钮足够）；默认侧碰撞 → 翻另一侧，另一侧也碰撞 → 保持
-        //     默认（用户拖球后可让位）；
-        //  3) 按真实面板尺寸更新放置，最终钳制在可用屏幕内。
         // ==============================================================
         fun menuOverlapsElements(left: Float, top: Float, w: Float, h: Float): Boolean {
             if (!GamepadController.hasElementHits()) return false
@@ -243,15 +208,13 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
 
         // Chip spacing may tighten on very short viewports; panel splitting is
         // determined independently from the actual width/height ratio above.
-        val menuCompact = maxHeight < 460.dp
+        val menuCompact = viewportHeightDp < 460.dp
         val menuPad = with(density) { 10.dp.toPx() }
-        val screenWpxTotal = with(density) { maxWidth.toPx() }
-        val screenHpxTotal = with(density) { maxHeight.toPx() }
 
         // The panel may contain many browser shortcuts. Its measured height is
         // authoritative; use the viewport cap only for the first frame before
         // onGloballyPositioned reports the real size.
-        val menuMaxH = with(density) { (maxHeight - 16.dp).toPx() }.coerceAtLeast(0f)
+        val menuMaxH = with(density) { (viewportHeightDp - 68.dp).toPx() }.coerceAtLeast(0f)
         val measuredMenuHpx = measuredMenuSize.height.toFloat().takeIf { expanded && it > 0f }
         val layoutMenuHpx = (measuredMenuHpx ?: menuMaxH).coerceIn(0f, menuMaxH)
         val menuLeft = GamepadFloatingBallLayoutPolicy.leftForBall(
@@ -267,6 +230,7 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
         val aboveTop = pos.y - menuPad - layoutMenuHpx
         val preferBelow = ballCenterY < screenHpxTotal / 2f
         val menuTopCandidate = when {
+            moved == null -> belowTop
             preferBelow && menuOverlapsElements(menuLeft, belowTop, menuWpx, layoutMenuHpx) &&
                 !menuOverlapsElements(menuLeft, aboveTop, menuWpx, layoutMenuHpx) -> aboveTop
             !preferBelow && menuOverlapsElements(menuLeft, aboveTop, menuWpx, layoutMenuHpx) &&
@@ -299,6 +263,10 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
         // 动态感"）；菜单高度钳制在屏内（可滚动）—— 横屏再矮也完整可见
         // 可交互（用户："横屏直接看不全也无法交互"）。
         val menuTopClamped = menuTop
+        val pivot = androidx.compose.ui.graphics.TransformOrigin(
+            ((pos.x + ballPx / 2 - menuLeft) / menuWpx).coerceIn(0f, 1f),
+            if (ballCenterY < menuTop + layoutMenuHpx / 2) 0f else 1f
+        )
         // v6.0：菜单收起即清命中矩形（防收起后原地 X11 触摸被陈旧矩形剥离）
         LaunchedEffect(expanded) {
             if (!expanded) {
@@ -308,10 +276,10 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
         }
         // 菜单高度上限（Dp）——提前取出：AnimatedVisibility 内容 lambda 的
         // 隐式接收者链里 maxHeight 无法隐式解析，必须在此层取值
-        val menuMaxHeightDp = (maxHeight - 16.dp).coerceAtLeast(0.dp)
+        val menuMaxHeightDp = (viewportHeightDp - 68.dp).coerceAtLeast(0.dp)
         Box(
             modifier = Modifier
-                .offset { IntOffset(menuLeft.roundToInt(), menuTopClamped.roundToInt()) }
+                .absoluteOffset { IntOffset(menuLeft.roundToInt(), menuTopClamped.roundToInt()) }
                 .width(menuWidth)
                 .heightIn(max = menuMaxHeightDp)
                 .onGloballyPositioned {
@@ -320,14 +288,14 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
         ) {
             AnimatedVisibility(
                 visible = expanded,
-                enter = fadeIn(tween(140)) + scaleIn(
+                enter = if (still) androidx.compose.animation.EnterTransition.None else fadeIn(tween(155)) + scaleIn(
                     initialScale = 0.82f,
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.75f, 0.1f),
+                    transformOrigin = pivot,
                     animationSpec = spring(dampingRatio = 0.78f, stiffness = 620f)
                 ),
-                exit = fadeOut(tween(110)) + scaleOut(
+                exit = if (still) androidx.compose.animation.ExitTransition.None else fadeOut(tween(110)) + scaleOut(
                     targetScale = 0.9f,
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.75f, 0.1f),
+                    transformOrigin = pivot,
                     animationSpec = tween(110, easing = FastOutSlowInEasing)
                 )
             ) {
@@ -343,7 +311,7 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
                 // ---- 芯片清单提前抽取（双箱盒 / 单列两形态共用） ----
                 val mainMenuItems = listOf(
                     BallChipItem(BallIconKind.KEYBOARD, if (VirtualKeyboardController.visible) "收起手机键盘" else "手机键盘",
-                        shortLabel = if (VirtualKeyboardController.visible) "收起键盘" else "手机键盘") {
+                        active = VirtualKeyboardController.visible, shortLabel = if (VirtualKeyboardController.visible) "收起键盘" else "手机键盘") {
                         VirtualKeyboardController.toggle()
                         expanded = false
                     },
@@ -351,7 +319,7 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
                         !gamepadEnabled -> "开启手柄"
                         GamepadController.visible -> "收起手柄"
                         else -> "显示手柄"
-                    }) {
+                    }, active = gamepadEnabled && GamepadController.visible) {
                         if (!gamepadEnabled) {
                             // v6.0：visible 与总开关同步落盘 —— 全局加载只发生一次，
                             // 此处不持久化的话下次启动仍是旧 padVisible
@@ -387,7 +355,7 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
                         GamepadController.settingsOpen = true
                         expanded = false
                     },
-                    BallChipItem(BallIconKind.EDIT, "编辑布局") {
+                    BallChipItem(BallIconKind.EDIT, "编辑布局", active = GamepadController.editMode) {
                         GamepadController.releaseAllKeys()
                         GamepadController.editMode = !GamepadController.editMode
                         if (!GamepadController.editMode) GamepadController.selectElement(null)
@@ -551,8 +519,11 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
                         }
                 ) else emptyList()
 
-                // 透明菜单容器；移除整块底板，保留两种布局的测量与命中登记。
                 fun Modifier.menuPanelStyle(): Modifier = this
+                    .shadow(12.dp, palette.shape)
+                    .clip(palette.shape)
+                    .background(palette.panel)
+                    .border(if (palette.modern) 1.dp else 2.dp, palette.edge, palette.shape)
                     .desktopInputHitRegion()
                     // 菜单登记：X11 触摸剥离 + 触控板直通（见类 KDoc）
                     .onGloballyPositioned {
@@ -567,7 +538,7 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
                         modifier = Modifier
                             .heightIn(max = menuMaxHeightDp)
                             .menuPanelStyle()
-                            .padding(vertical = 4.dp, horizontal = 2.dp)
+                            .padding(start = 2.dp, end = 2.dp, top = 2.dp, bottom = 8.dp)
                     ) {
                         // 左箱盒：标题头 + 主功能组
                         Column(
@@ -580,28 +551,15 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
                             BallChipGrid(compact = true, items = mainMenuItems)
                         }
                         // 仅保留两栏原有间距，不绘制贯穿透明菜单的竖线。
-                        Spacer(Modifier.width(15.dp))
+                        Spacer(Modifier.width(2.dp))
                         // 右箱盒：浏览器快捷组
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .verticalScroll(rememberScrollState())
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "浏览器快捷",
-                                    color = Color(0xFF555555),
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            BallMenuHeader(browser = true)
+                            BallMenuSectionDivider()
                             BallChipGrid(compact = true, items = browserMenuItems)
                         }
                     }
@@ -612,21 +570,15 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
                             .heightIn(max = menuMaxHeightDp)
                             .menuPanelStyle()
                             .verticalScroll(rememberScrollState())
-                            .padding(vertical = 4.dp)
+                            .padding(top = 1.dp, bottom = 8.dp)
                     ) {
                         BallMenuHeader()
                         BallMenuSectionDivider()
                         BallChipGrid(compact = menuCompact, items = mainMenuItems)
                         if (inBrowser) {
                             BallMenuSectionDivider()
-                            Text(
-                                "浏览器快捷",
-                                color = Color(0xFF555555),
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                            )
+                            BallMenuHeader(browser = true)
+                            BallMenuSectionDivider()
                             BallChipGrid(compact = menuCompact, items = browserMenuItems)
                         }
                     }
@@ -637,18 +589,20 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
         // ===== 悬浮球本体（42dp，矢量手柄图标替代 emoji） =====
         Box(
             modifier = Modifier
-                .offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
+                // Anchor to the measured right edge even before the first interaction.
+                .align(AbsoluteAlignment.TopRight)
+                .absoluteOffset { IntOffset((pos.x - freeWpx).roundToInt(), pos.y.roundToInt()) }
                 .size(ballSize)
                 .desktopInputHitRegion(circle = true)
+                .semantics { contentDescription = if (expanded) "收起输入控制" else "展开输入控制" }
                 .scale(pressScale)
                 .shadow(4.dp, CircleShape)
-                // 炫彩半透明：径向渐变球体 + 旋转扫光
                 .clip(CircleShape)
                 .drawBehind {
                     val r = size.minDimension / 2f
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(
+                            colors = if (palette.modern) listOf(Color(0xFF94CAFF), Color(0xFF596CEC), Color(0xFF4334A0)) else listOf(
                                 Color(0xFF71B2FF), Color(0xFF3B8CF4),
                                 Color(0xFF0054E3), Color(0xFF003399)
                             ),
@@ -664,8 +618,8 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
                             radius = r * 0.55f
                         )
                     )
-                    // 球心指示（展开时点亮）
-                    drawCircle(color = coreColor, radius = r * 0.16f)
+                    drawCircle(Color.White.copy(alpha = if (expanded) 0.94f else 0.5f),
+                        radius = r - 1.dp.toPx(), style = Stroke(1.4.dp.toPx()))
                 }
                 // 命中登记（X11 触摸剥离 + 触控板直通）：菜单未展开时球本体
                 // 占用 gpBall 直通槽位；展开后由菜单登记（面积大、覆盖球心）
@@ -676,7 +630,7 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
                         TrackpadRouter.registerPassthrough("gpBall", b)
                     }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(activation) {
                     detectTapGestures(
                         onPress = {
                             pressed = true
@@ -685,32 +639,18 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
                         onTap = { expanded = !expanded }
                     )
                 }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = { expanded = false },
-                        onDrag = { change, amount ->
-                            change.consume()
-                            dragOffset += amount
-                        },
-                        onDragEnd = {
-                            // 归一化新基准并持久化（钳制 0..1）
-                            val nx = if (freeWpx > 0f) ((freeWpx * baseX + dragOffset.x) / freeWpx)
-                                .coerceIn(0f, 1f) else baseX
-                            val ny = if (freeHpx > 0f) ((freeHpx * baseY + dragOffset.y) / freeHpx)
-                                .coerceIn(0f, 1f) else baseY
-                            GamepadController.ballPosX = nx
-                            GamepadController.ballPosY = ny
-                            dragOffset = Offset.Zero
-                            persistConfig()
-                        },
-                        onDragCancel = { dragOffset = Offset.Zero }
-                    )
+                .pointerInput(activation, freeWpx, freeHpx) {
+                    detectDragGestures(onDragStart = { expanded = false }) { change, amount ->
+                        change.consume()
+                        val next = (moved ?: corner) + amount
+                        moved = Offset(next.x.coerceIn(0f, freeWpx), next.y.coerceIn(0f, freeHpx))
+                    }
                 },
             contentAlignment = Alignment.Center
         ) {
-            // v6.2：emoji 22sp → 矢量手柄图标 16dp（随球体缩小 50%，
-            // 任何字体下渲染一致）
-            BallMenuIcon(BallIconKind.GAMEPAD, Color(0xFFEAF6FF))
+            Box(Modifier.rotate(turn)) {
+                BallMenuIcon(if (expanded) BallIconKind.CLOSE else BallIconKind.GAMEPAD, Color.White, 23.dp)
+            }
         }
 
         // ===== v3.4.6：.vgp 保存/读取结果气泡（挂在球旁，2.4s 自动消失；
@@ -741,47 +681,23 @@ private fun GamepadFloatingBallContent(onPersistConfig: (() -> Unit)?) {
     }
 }
 
-/**
- * 菜单标题头（v6.2 紧凑化；v1.2.0 抽取复用 —— 单列 / 双箱盒两形态共用）。
- */
 @Composable
-private fun BallMenuHeader() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Brush.horizontalGradient(listOf(Color(0xFF0054E3), Color(0xFF3B8CF4))))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            "输入控制",
-            color = Color(0xFFEAF6FF),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            "${GamepadController.elements.size} 组件",
-            color = Color.White,
-            fontSize = 9.5.sp,
-            maxLines = 1
-        )
+private fun BallMenuHeader(browser: Boolean = false) {
+    val palette = ballPalette()
+    val ink = if (palette.modern) palette.text else Color.White
+    Row(Modifier.fillMaxWidth().background(palette.header).padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        BallMenuIcon(if (browser) BallIconKind.HOME else BallIconKind.GAMEPAD, ink, 18.dp)
+        Spacer(Modifier.width(7.dp))
+        Text(if (browser) "浏览器快捷" else "输入控制", color = ink, fontSize = 13.sp,
+            fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+        if (!browser) Text(GamepadController.elements.size.toString() + " 组件", color = ink, fontSize = 10.sp,
+            modifier = Modifier.background(ink.copy(alpha = 0.12f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
     }
 }
 
-/** 菜单分组之间的细分隔线（v3.4.6）。 */
 @Composable
-private fun BallMenuSectionDivider() {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-            .height(1.dp)
-            .background(Color(0xFFECE9D8))
-    )
-}
+private fun BallMenuSectionDivider() = Spacer(Modifier.height(7.dp))
 
 /** Menu action with a compact visible caption and a complete accessible name. */
 private class BallChipItem(
@@ -842,71 +758,42 @@ private fun X11QuickChip(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val tint = icon.tint(danger)
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = tween(90), label = "ballChip"
-    )
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
+    val palette = ballPalette()
+    val still = DesktopAppearanceState.reduceMotion
+    val tint = when {
+        !enabled -> palette.text.copy(alpha = 0.4f)
+        danger -> if (palette.dark) Color(0xFFFF9999) else Color(0xFFB3291A)
+        active -> Color.White
+        palette.modern -> palette.accent
+        else -> icon.tint(false)
+    }
+    val fill by animateColorAsState(when {
+        pressed -> Color(0xFF244FA6)
+        active -> if (palette.modern) Color(0xFF4659BD) else Color(0xFF2269D1)
+        palette.dark -> Color(0xFF31354B)
+        palette.modern -> Color(0xFFFCFDFF)
+        else -> Color(0xFFFFFEF7)
+    }, tween(if (still) 0 else 145), label = "tileFill")
+    val scale by animateFloatAsState(if (pressed) 0.93f else 1f,
+        animationSpec = tween(if (still) 0 else 90), label = "ballChip")
+    Column(horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.scale(scale).clip(palette.tile)
+            .background(fill)
+            .border(1.dp, if (active) palette.accent else palette.text.copy(alpha = 0.13f), palette.tile)
             .semantics(mergeDescendants = true) { contentDescription = label }
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(vertical = 2.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .widthIn(max = if (compact) 30.dp else 32.dp)
-                .aspectRatio(1f)
-                .scale(scale)
-                .clip(CircleShape)
-                .background(
-                    when {
-                        !enabled -> Color(0xFFBEBBB5)
-                        // 将色调混合到不透明底色上，避免透出网页或壁纸。
-                        pressed -> tint.copy(alpha = 0.32f).compositeOver(Color(0xFFECE9D8))
-                        active -> tint
-                        else -> tint.copy(alpha = 0.14f).compositeOver(Color(0xFFECE9D8))
-                    }
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            BallMenuIcon(
-                icon,
-                when {
-                    !enabled -> Color(0xFF777777)
-                    active && !pressed -> Color.White
-                    else -> tint
-                },
-                iconSize = if (compact) 20.dp else 22.dp
-            )
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            shortLabel,
-            color = when {
-                !enabled -> Color(0xFF808080)
-                danger -> Color(0xFF990000)
-                else -> Color(0xFF101010)
-            },
-            fontSize = if (compact) 10.sp else 10.5.sp,
-            lineHeight = if (compact) 12.sp else 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            // 标签也有独立底色；菜单外层与按钮间隙保持透明。
-            // The parent exposes the full action name, including toggle state.
-            modifier = Modifier
-                .background(Color(0xFFECE9D8), RoundedCornerShape(2.dp))
-                .padding(horizontal = 3.dp)
-                .clearAndSetSemantics { }
-        )
+            .clickable(enabled = enabled, role = Role.Button, interactionSource = interactionSource,
+                indication = null, onClick = onClick)
+            .padding(vertical = if (compact) 6.dp else 8.dp)) {
+        BallMenuIcon(icon, if (pressed) Color.White else tint, if (compact) 21.dp else 24.dp)
+        Spacer(Modifier.height(4.dp))
+        Text(shortLabel, color = when {
+            active || pressed -> Color.White
+            danger || !enabled -> tint
+            else -> palette.text
+        }, fontSize = if (compact) 10.sp else 11.sp, lineHeight = 13.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.clearAndSetSemantics { })
     }
 }
 

@@ -198,6 +198,20 @@ function installInput(port){
     }
   };
 }
+function installPalTitlebar(port) {
+  const settings=document.querySelector('header #edit'),full=document.querySelector('header #full');
+  if(!(settings instanceof HTMLButtonElement)||!(full instanceof HTMLButtonElement)){
+    port.postMessage({type:'palControls',available:false});
+    return;
+  }
+  const header=settings.closest('header');
+  if(header===full.closest('header'))header.style.display='none';
+  else {settings.style.display='none';full.style.display='none';}
+  const report=()=>port.postMessage({type:'palControls',available:true,editing:document.body.classList.contains('edit')});
+  new MutationObserver(report).observe(document.body,{attributes:true,attributeFilter:['class']});
+  report();
+  return action=>{if(action==='settings')settings.click();};
+}
 // Never execute a package in a top-level or same-origin document.
 if (parent !== window && self.origin === 'null') addEventListener('message', event => {
   if (event.source !== parent || !event.ports[0]) return;
@@ -209,9 +223,11 @@ if (parent !== window && self.origin === 'null') addEventListener('message', eve
     saveGame: saves => port.postMessage({type:'saveGame',saves}),
     setWidget: options => port.postMessage({type:'widget', options})
   });
-  let input;
+  const palTitlebar=initial.palTitlebar===true;
+  let input,palControl;
   port.onmessage = ({data}) => {
     if (data.input) return input?.(data.input);
+    if (data.palControl) return palControl?.(data.palControl);
     if (data.dismissPicker) return;
     Object.assign(window.ape, data);
     dispatchEvent(new CustomEvent('apechange', {detail:data}));
@@ -220,6 +236,7 @@ if (parent !== window && self.origin === 'null') addEventListener('message', eve
   if(!initial.widget)installPickers(port,initial.lang);
   document.write(html);
   document.close();
+  if(palTitlebar)palControl=installPalTitlebar(port);
   if(!initial.widget)input=installInput(port);
   addEventListener('pointerdown', () => port.postMessage({type:'focus'}), true);
 }, {once:true});

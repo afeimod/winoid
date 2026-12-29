@@ -72,6 +72,7 @@
       button.onclick = () => { if (run) run(); else action(name); };
       return button;
     }
+    shortcut('arm64Runtime',t('内置 ARM64 环境','Built-in ARM64 runtime'),'M3 5h18v14H3z M7 9l3 3-3 3m6 0h4',()=>XP.openArm64Runtime());
     const peer = terminal ? 'x11' : 'terminal';
     shortcut(peer, definitions[peer].title(), terminal ? 'M2 4h20v13H2z M12 17v4m-5 0h10' : 'M3 4h18v16H3z M7 9l3 3-3 3m6 0h4', () => XP.launch(peer));
     shortcut('keyboard', t('键盘', 'Keyboard'), 'M2 5h20v14H2z M6 9h.5m3 0h.5m3 0h.5m3 0h.5M6 12h.5m3 0h.5m3 0h.5m3 0h.5M8 15h8');

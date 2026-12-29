@@ -16,14 +16,23 @@ import android.widget.TextView
  * Checks rendering, native touch routing and MotionEvent history on the real Android runtime.
  */
 class CameraPreviewInstrumentation : Instrumentation() {
+    private var pvzGpuOnly = false
+
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        pvzGpuOnly = arguments?.getString("check") == "pvzGpu"
         start()
     }
 
     override fun onStart() {
         val results = Bundle()
         try {
+            if (pvzGpuOnly) {
+                verifyPvzGpuStartupWithoutDrawing(this)
+                results.putString("stream", "Occluded PvZ surface, Android EGL first frame and restart: PASS\n")
+                finish(Activity.RESULT_OK, results)
+                return
+            }
             runOnMainSync {
                 verifyBrowserOverlayRendering(targetContext)
                 verifyMotionEventHistoryAndCoordinates()

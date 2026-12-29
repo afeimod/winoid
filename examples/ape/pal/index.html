@@ -11,6 +11,8 @@ output{position:relative;max-width:90%;overflow-wrap:anywhere;text-align:center;
 button,.pad,section{background:#102e32;color:inherit;border:1px solid #f4e5bc;box-shadow:0 2px 6px #0006}
 button{font:inherit;cursor:pointer;padding:0 10px;border-radius:16px;height:32px}
 header{position:absolute;top:6px;right:7px;display:flex;gap:6px;opacity:.76}
+header button{display:grid;place-items:center;width:32px;padding:5px;border-radius:6px}
+header svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 button:active,.held{background:#f8dfa9;color:#0d2e34;opacity:1!important}
 .control{position:absolute;cursor:pointer;border-radius:50%;border-width:2px;display:grid;place-items:center;touch-action:none;-webkit-tap-highlight-color:transparent}
 button.control{padding:0;font-weight:bold}
@@ -31,7 +33,7 @@ section button{height:28px}#done{background:#ffe3a1;color:#102e32}
 <div id="pad" class="pad control" aria-label="八方向摇杆"><i>↖</i><i>↑</i><i>↗</i><i>←</i><i></i><i>→</i><i>↙</i><i>↓</i><i>↘</i><b></b></div>
 <button class="control" id="menu" data-key="Escape">菜单</button>
 <button class="control" id="enter" data-key="Enter">确定</button>
-<header><button id="edit">按键设置</button><button id="full">全屏</button></header>
+<header><button id="edit" title="按键设置" aria-label="按键设置"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="12" rx="2"/><path d="M5 7h1m3 0h1m3 0h2M5 10h1m3 0h1m3 0h2M6 13h8"/></svg></button><button id="full" title="全屏" aria-label="全屏" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg></button></header>
 <section hidden>
   <div>拖动摇杆和按键调整位置<button id="hide" aria-pressed="false">隐藏按键</button><button id="restore">重置</button><button id="done">完成</button></div>
   <div><label>不透明度<input id="opacity" type="range" min="10" max="100"><span></span></label>
@@ -42,7 +44,13 @@ section button{height:28px}#done{background:#ffe3a1;color:#102e32}
   const $=selector=>document.querySelector(selector);
   const view=$('canvas'), info=$('output'), full=$('#full'), pad=$('#pad'), panel=$('section');
   full.onclick=()=>ape.setFullscreen(!ape.fullscreen);
-  addEventListener('apechange',()=>{full.textContent=ape.fullscreen?'退出全屏':'全屏';});
+  function syncFullscreen(){
+    full.title=ape.fullscreen?'退出全屏':'全屏';
+    full.setAttribute('aria-label',full.title);
+    full.setAttribute('aria-pressed',String(ape.fullscreen===true));
+    full.querySelector('path').setAttribute('d',ape.fullscreen?'M3 7h4V3m6 0v4h4M7 17v-4H3m10 4v-4h4':'M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4');
+  }
+  syncFullscreen();addEventListener('apechange',syncFullscreen);
   const controls=[...document.querySelectorAll('.control')];
   const defaults=()=>({opacity:58,scale:100,hidden:false,positions:{}});
   let layout={...defaults(),...ape.state?.controls};

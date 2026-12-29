@@ -9,6 +9,7 @@
     api: ['GitHub API', 'https://api.github.com/repos/afeimod/winoid/contents/apeshop/'],
     cdn: ['jsDelivr', 'https://cdn.jsdelivr.net/gh/afeimod/winoid@main/apeshop/'],
     proxy: ['gh-proxy.com', 'https://gh-proxy.com/' + rawRoot],
+    proxy2: ['ghproxy.net', 'https://ghproxy.net/' + rawRoot],
     local: [t('离线 · 内置目录','Offline · Bundled catalog'), 'apeshop/']
   };
   const installed = new Map(), clients = new Map(), widgets = new Map();
@@ -107,7 +108,46 @@
     widgets.delete(pkg.id);
     for (const [frame, client] of clients) if (client.pkg === pkg) detach(frame);
   }
+  // Jobs live above Explorer and the store, including while either window is minimized.
+  const jobs=E('div','ape-jobs');
+  document.querySelector('#screen').append(jobs);
+  function progressCard(name,phase){
+    const card=E('section','ape-job'), info=E('div','ape-job-info'),heading=E('strong','',phase);
+    const detail=E('span','',name), meter=E('progress'), count=E('small');
+    card.setAttribute('role','status');card.setAttribute('aria-live','polite');
+    meter.setAttribute('aria-label',phase);
+    info.append(heading,detail,meter,count);card.append(image('apeshop'),info);jobs.append(card);
+    const start=performance.now();
+    return {
+      update(done,total){
+        const size=bytes=>bytes>=1048576?(bytes/1048576).toFixed(1)+' MiB':bytes>=1024?(bytes/1024).toFixed(1)+' KiB':bytes+' B';
+        if(total>0){
+          meter.max=total;meter.value=done;
+          const percent=done===total?100:Math.min(99,Math.round(100*done/total));
+          count.textContent=percent+'% · '+size(done)+' / '+size(total);
+        }else count.textContent=size(done);
+      },
+      phase(value){heading.textContent=value;meter.removeAttribute('value');count.textContent='';},
+      remove(){card.remove();},
+      async complete(pkg){
+        // Wait for the transaction before displaying the success state, even on slow storage.
+        await new Promise(resolve=>setTimeout(resolve,Math.max(0,400-(performance.now()-start))));
+        if(installed.get(pkg.id)?.version!==pkg.version){card.remove();return;}
+        for(const item of jobs.children)if(item.dataset.done===pkg.id)item.remove();
+        card.dataset.done=pkg.id;
+        heading.textContent=t('安装完成','Installation complete');
+        detail.textContent=pkg.name+' · '+pkg.version+t(' 已添加到桌面',' added to desktop');
+        meter.remove();count.remove();card.firstChild.replaceWith(image(pkg.icon));
+        const open=E('button','xp-button',t('打开','Open')),dismiss=E('button','ape-job-close','×');
+        dismiss.setAttribute('aria-label',t('关闭提示','Dismiss'));
+        open.onclick=()=>{card.remove();const app=installed.get(pkg.id);if(app)launch(app);};
+        dismiss.onclick=()=>card.remove();card.append(open,dismiss);
+        setTimeout(()=>card.remove(),8000);
+      }
+    };
+  }
   async function commit(pkg, remove = false) {
+    const job=remove?null:progressCard(pkg.name,t('正在安装…','Installing…'));
     try {
       const item = metadata(pkg);
       await transaction(tx => {
@@ -122,6 +162,7 @@
       if (installed.has(pkg.id)) stop(installed.get(pkg.id));
       const settings = XP.getSetting('desktopEntrySettings', {});
       if (remove) {
+        if(pkg.id==='winoid.pvz' && XP.nativeAvailable)XP.browserPost('apePvz',{action:'remove'});
         installed.delete(pkg.id);
         delete settings[key(pkg.id)];
         for (const part of ['state','widget']) localStorage.removeItem('winoid.setting.' + partKey(pkg, part));
@@ -132,8 +173,14 @@
       }
       XP.saveSetting('desktopEntrySettings', settings);
       refresh();
-      XP.notify(title, pkg.name + (remove ? t(' 已卸载',' uninstalled') : t(' 已安装到桌面',' installed on desktop')));
-    } catch (error) { fail(error); }
+      if(remove){
+        jobs.querySelector('[data-done="'+pkg.id+'"]')?.remove();
+        XP.notify(title,pkg.name+t(' 已卸载',' uninstalled'));
+      }else await job.complete(pkg);
+    } catch (error) {
+      job?.remove();
+      fail(error.name==='QuotaExceededError'?Error(t('可用存储空间不足，安装未完成。','Not enough storage to install.')):error);
+    }
   }
   function matches(pkg, expected) {
     return ['id','name','version','icon','description'].every(field => pkg[field] === expected[field]);
@@ -158,13 +205,28 @@
     return pkg;
   }
   async function installFile(file,source) {
-    try { return await confirmInstall(await readPackage(file),source); }
-    catch (error) { fail(error); }
+    const job=progressCard(source||file.name||'APE',t('正在读取安装包…','Reading package…'));
+    try {
+      // Copy picked files out of the transient content URI in bounded chunks.
+      // Explorer supplies a reader so its first storage request is already visible.
+      if(typeof file==='function')file=await file(job.update);
+      else if(file instanceof File){
+        const chunks=[],step=4*1024*1024;
+        for(let offset=0;offset<file.size;offset+=step){
+          const data=await file.slice(offset,offset+step).arrayBuffer();
+          if(data.byteLength!==Math.min(step,file.size-offset))invalid();
+          chunks.push(new Blob([data]));job.update(offset+data.byteLength,file.size);
+        }
+        source??=file.name;file=new Blob(chunks);
+      }
+      job.phase(t('正在检查安装包…','Checking package…'));
+      const pkg=await readPackage(file);
+      return await confirmInstall(pkg,source);
+    } catch(error){fail(error);}
+    finally {job.remove();}
   }
   async function install(raw, source) {
-    try {
-      return await confirmInstall(parse(raw),source);
-    } catch (error) { fail(error); }
+    return installFile(new Blob([raw]),source);
   }
   async function confirmInstall(pkg,source) {
     try {
@@ -220,10 +282,12 @@
       inputFrame=frame;
     }
     // Let Chromium handle text selection, composition and nested document focus.
+    if(win?.pvzInput)return win.id;
     if(client && !(client.nativeKeys && frame===document.activeElement))return win.id;
   }
   function input(win,event){
     syncInput(win);
+    if(win?.pvzInput)return win.pvzInput(event);
     const client=clients.get(inputFrame);
     if(!client?.port)return false;
     client.port.postMessage({input:event});
@@ -255,6 +319,10 @@
         if (data.type === 'nativeKeys') { client.nativeKeys=data.enabled===true; XP.syncDesktopInput(); }
         if (data.type === 'focus') XP.getWindow(key(pkg.id))?.focus();
         if (data.type === 'picker') client.picking = data.open === true;
+        if (data.type === 'palControls' && pkg.id==='winoid.pal' && client.settingsButton) {
+          client.settingsButton.disabled=data.available!==true;
+          client.settingsButton.setAttribute('aria-pressed',String(data.editing===true));
+        }
         if (data.type === 'explore' && pkg.id === viewer) XP.launch('explorer','__computer__');
         if (data.type === 'fullscreen' && [viewer,'winoid.pal'].includes(pkg.id)) XP.getWindow(key(pkg.id))?.setDesktopFullscreen(data.enabled===true);
         if (data.type === 'saveGame' && pkg.id==='winoid.pal' && data.saves && Object.keys(data.saves).length<=10 &&
@@ -270,10 +338,34 @@
         }
       };
       frame.contentWindow.postMessage({html:payload.html, resources:payload.resources || {}, saves, native, lang:XP.lang, widget, file:client.file,
+        palTitlebar:pkg.id==='winoid.pal'&&!widget,fullscreen:XP.getWindow(key(pkg.id))?.desktopFullscreen===true,
         state:read(pkg,'state'), layout:read(pkg,'widget')}, '*', [port2]);
     }, {once:true});
     frame.src = 'ape-runner.html';
     return frame;
+  }
+  function palTitlebar(frame) {
+    const bar=E('div','ape-title-actions'),settings=E('button','ape-title-button'),full=E('button','ape-title-button');
+    bar.setAttribute('role','toolbar');bar.setAttribute('aria-label',t('游戏控制','Game controls'));
+    for(const type of ['pointerdown','dblclick','contextmenu'])bar.addEventListener(type,event=>event.stopPropagation());
+    const keyboard='<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="2" y="4" width="16" height="12" rx="2"/><path d="M5 7h1m3 0h1m3 0h2M5 10h1m3 0h1m3 0h2M6 13h8"/></svg>';
+    const expand='M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4';
+    const collapse='M3 7h4V3m6 0v4h4M7 17v-4H3m10 4v-4h4';
+    settings.type=full.type='button';
+    settings.innerHTML=keyboard;settings.disabled=true;
+    settings.title=t('按键设置','Control settings');settings.setAttribute('aria-label',settings.title);
+    settings.setAttribute('aria-pressed','false');
+    full.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path/></svg>';
+    const client=clients.get(frame);client.settingsButton=settings;
+    settings.onclick=()=>client.port?.postMessage({palControl:'settings'});
+    full.onclick=()=>{const win=XP.getWindow(key(client.pkg.id));win?.setDesktopFullscreen(!win.desktopFullscreen);};
+    function sync(fullscreen) {
+      full.title=fullscreen?t('退出全屏','Exit full screen'):t('全屏','Full screen');
+      full.setAttribute('aria-label',full.title);full.setAttribute('aria-pressed',String(fullscreen));
+      full.querySelector('path').setAttribute('d',fullscreen?collapse:expand);
+    }
+    sync(false);bar.append(settings,full);
+    return {bar,sync};
   }
   function launch(pkg, file) {
     const id = key(pkg.id), old = XP.getWindow(id);
@@ -283,14 +375,18 @@
       if (file && client) { client.file = file; client.port?.postMessage({file}); }
       return old;
     }
+    jobs.querySelector('[data-done="'+pkg.id+'"]')?.remove();
+    if(pkg.id==='winoid.pvz')return XP.launchPvz(pkg,()=>transaction(tx=>tx.objectStore('packages').get(pkg.id)));
     if (pkg.id==='winoid.pal') {
       const toast = document.querySelector('#notification');
       if (toast?.querySelector('strong')?.textContent===title) toast.hidden=true;
     }
     const frame = runtime(pkg, false, file);
+    const controls=pkg.id==='winoid.pal'?palTitlebar(frame):null;
     return XP.openWindow({id, title:pkg.name, icon:pkg.icon, width:720, height:520,
       minWidth:320, minHeight:260, windowClass:'ape-window', content:frame,
-      onDesktopFullscreenChanged:fullscreen=>clients.get(frame)?.port?.postMessage({fullscreen})});
+      titlebarContent:controls?.bar,
+      onDesktopFullscreenChanged:fullscreen=>{controls?.sync(fullscreen);clients.get(frame)?.port?.postMessage({fullscreen});}});
   }
   document.addEventListener('xp:windowclosed', () => {
     for (const frame of clients.keys()) if (!frame.isConnected) detach(frame);
@@ -353,7 +449,7 @@
     const base = native && route !== 'local' ? `ape-remote/${route}/` : sources[route][1];
     const url = base + file.split('/').map(encodeURIComponent).join('/') + (api ? '?ref=main' : '');
     const controller = new AbortController();
-    const catalog=file==='index.json';
+    const catalog=file==='index.json'||file==='release.json';
     let timer = setTimeout(() => controller.abort(), catalog ? 5000 : 30000);
     try {
       const response = await fetch(url, {signal:controller.signal, redirect:'error', credentials:'omit', cache:'no-store',
@@ -379,28 +475,44 @@
       return catalog?blob.text():blob;
     } finally { clearTimeout(timer); }
   }
-  async function fetchCatalog() {
-    for (const route of Object.keys(sources)) {
-      try { return {route, items:parse(await download(route,'index.json'),true)}; }
-      catch { /* A proxy may return an HTML error page with status 200. */ }
+  const routes = {
+    auto:t('自动切换','Automatic'), proxy:t('国内代理 1','Proxy 1')+' · gh-proxy.com',
+    proxy2:t('国内代理 2','Proxy 2')+' · ghproxy.net', raw:t('GitHub 直连','GitHub Raw'),
+    api:'GitHub API', cdn:'jsDelivr CDN'
+  };
+  const mirror = route => ['cdn','proxy','proxy2'].includes(route);
+  function routeOrder(preference) {
+    const fallback = mirror(preference) ? ['proxy','proxy2','raw','api','cdn'] : ['raw','api','cdn','proxy','proxy2'];
+    return [...new Set([preference,...fallback])].filter(name=>Object.hasOwn(sources,name) && name!=='local');
+  }
+  async function fetchCatalog(preference,pinned) {
+    // Authenticate mirror listings against the APK or another route before downloading large parts.
+    const seen = new Map();
+    for (const route of routeOrder(preference)) {
+      try {
+        const items = parse(await download(route,'index.json'),true);
+        const fingerprint = JSON.stringify(items);
+        if (seen.has(fingerprint)) return {route:seen.get(fingerprint),items};
+        if (!mirror(route) || fingerprint===JSON.stringify(pinned)) return {route,items};
+        seen.set(fingerprint,route);
+      } catch { /* Try the next catalog. */ }
     }
-    throw new Error('catalog unavailable');
+    return null;
   }
   async function digest(blob){
     const bytes=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
     return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
   }
   async function fetchPart(file, expected, sha256, preferred, progress) {
-    const routes = preferred === 'local' ? ['local'] : new Set([preferred,...Object.keys(sources)]);
-    const mirror = route => route === 'cdn' || route === 'proxy';
+    const routes = preferred === 'local' ? ['local'] : [...routeOrder(preferred),'local'];
     const copies = new Set();
     for (const route of routes) {
       try {
-        const blob = await download(route,file,progress,expected);
+        const blob = await download(route,file,n=>progress(n,sources[route][0]),expected);
         const hash=await digest(blob);
         if (sha256 && hash !== sha256) continue;
         // One mirror alone cannot authenticate its own catalog and executable.
-        if (mirror(route) && (mirror(preferred) || !sha256) && !copies.has(hash)) {
+        if (mirror(route) && !sha256 && !copies.has(hash)) {
           copies.add(hash);
           continue;
         }
@@ -412,11 +524,19 @@
   async function fetchPackage(pkg,preferred,progress){
     const parts=pkg.parts||[], blobs=[], origins=new Set();
     const first={size:pkg.size && pkg.size-parts.reduce((n,p)=>n+p.size,0),sha256:pkg.sha256};
-    let received=0;
-    for(const [i,part] of [first,...parts].entries()){
-      const {blob,source}=await fetchPart(pkg.file+(i?'.'+i:''),part.size,part.sha256,preferred,n=>progress(received+n));
-      blobs.push(blob);origins.add(source);received+=blob.size;
+    const all=[first,...parts], received=all.map(()=>0);
+    let next=0, failed=false;
+    async function worker(){
+      while(!failed && next<all.length){
+        const i=next++,part=all[i];
+        const {blob,source}=await fetchPart(pkg.file+(i?'.'+i:''),part.size,part.sha256,preferred,(n,via)=>{
+          received[i]=n;
+          if(!failed)progress(received.reduce((sum,value)=>sum+value,0),via);
+        });
+        blobs[i]=blob;origins.add(source);received[i]=blob.size;
+      }
     }
+    try { await Promise.all([worker(),worker()]); } finally { failed=true; }
     const parsed=await readPackage(new Blob(blobs));
     if(!matches(parsed,pkg))invalid();
     return confirmInstall(parsed,[...origins].join(', '));
@@ -432,6 +552,8 @@
       return node;
     }
     let catalog = [], bundled = [], route = 'local', tab = 'discover', selected = '';
+    let generation=0, preference=XP.getSetting('apeRoute','auto');
+    if(!Object.hasOwn(routes,preference))preference='auto';
     let downloads = [], downloadRequest = 0, catalogStatus = '', loadingCatalog = false;
     const localDownload = async id => {
       const response = await fetch('ape-downloads/'+encodeURIComponent(id),{cache:'no-store',headers:{'X-Winoid-APE':'1'}});
@@ -457,13 +579,21 @@
     const discover = button(toolbar,t('发现','Discover'),() => showTab('discover'));
     const installedTab = button(toolbar,t('已安装','Installed'),() => showTab('library'));
     const downloadsTab = XP.nativeAvailable && button(toolbar,t('已下载','Downloads'),()=>showTab('downloads'));
+    const choose = button(toolbar,t('下载线路 ▾','Route ▾'),()=>{
+      const bounds=choose.getBoundingClientRect();
+      XP.showContextMenu(bounds.left,bounds.bottom,Object.entries(routes).map(([name,label])=>({
+        label,checked:preference===name,action:()=>{
+          preference=name;XP.saveSetting('apeRoute',name);load();
+        }
+      })));
+    });
     const query = E('input','xp-input');
     query.type = 'search'; query.placeholder = t('搜索应用','Search apps'); query.oninput = render;
     toolbar.append(query);
     const reload = button(toolbar,'↻',()=>tab==='downloads'?loadDownloads():load());
     reload.title = t('刷新','Refresh');
     const picker = E('input'); picker.type = 'file'; picker.hidden = true;
-    picker.accept = '.ape,application/octet-stream,application/json,text/plain';
+    picker.accept = '.ape,application/x-winoid-ape';
     picker.onchange = async () => {
       const file = picker.files[0]; picker.value = '';
       if (!file) return;
@@ -566,42 +696,61 @@
           }
         } else if (!current || current.version !== pkg.version) {
           const preferred = bundled.includes(pkg) ? 'local' : route;
+          if(preferred==='local' && pkg.id==='winoid.pvz')details.append(E('small','',t('已内置 · 可离线安装','Bundled · available offline')));
           const get = button(actions,current ? t('更换版本','Change version') : t('安装','Install'),async () => {
             get.disabled = true;
             const label=get.textContent;
-            try { await fetchPackage(pkg,preferred,count=>{
+            const start=performance.now();
+            try { await fetchPackage(pkg,preferred,(count,via)=>{
+              const speed=count/1048576/Math.max(.1,(performance.now()-start)/1000);
+              status.textContent=via+' · '+speed.toFixed(1)+' MiB/s · '+pkg.name;
               get.textContent=pkg.size?Math.min(100,Math.floor(100*count/pkg.size))+'%':(count/1048576).toFixed(1)+' MiB';
             }); } catch (error) { fail(error); }
-            finally { get.disabled = false; get.textContent=label; }
+            finally { get.disabled = false; get.textContent=label; if(tab==='discover')status.textContent=catalogStatus; }
           });
         }
       }
       if (!list.childElementCount) list.append(E('p','ape-empty',library && !installed.size ? t('还没有安装应用','No installed applications') : t('没有匹配的应用','No matching applications')));
     }
     async function load() {
+      const current=++generation;
       loadingCatalog = true;
-      catalogStatus = t('正在读取目录…','Loading catalog…'); render();
-      const online = fetchCatalog().catch(() => null);
+      choose.title=routes[preference];
+      catalogStatus = routes[preference]+' · '+t('正在读取目录…','Loading catalog…'); render();
       try {
-        if (!catalog.length) {
-          try { bundled = catalog = parse(await download('local','index.json'),true); render(); } catch { /* Try GitHub. */ }
+        const pinned = native ? await download('local','release.json').then(raw=>parse(raw,true)).catch(()=>[]) : [];
+        if(current!==generation)return;
+        const online = fetchCatalog(preference,pinned);
+        if (!bundled.length) {
+          try {
+            const local=parse(await download('local','index.json'),true);
+            if(current!==generation)return;
+            const game=pinned.find(app=>app.id==='winoid.pvz'&&app.file==='games/植物大战僵尸.ape');
+            if(game&&XP.deviceInfo?.bundlePvz)local.push(game);
+            bundled=local;
+            if(!catalog.length){catalog=bundled;render();}
+          } catch { /* Try GitHub. */ }
         }
-        const result = await online;
-        if (!result) throw new Error('catalog unavailable');
+        const result = await online || {route:'local',items:bundled};
+        if(current!==generation)return;
+        if(!result.items.length)throw new Error('catalog unavailable');
         // Mirrors may serve a catalog older than the APK's bundled release.
         catalog = result.items.map(item => {
           const local = bundled.find(app => app.id === item.id);
           if (!local) return item;
+          if(local.id==='winoid.pvz' && local.version===item.version)return local;
           const release = /^\d+\.\d+\.\d+$/;
           if (release.test(item.version) && release.test(local.version)) {
             return local.version.localeCompare(item.version,'en',{numeric:true}) > 0 ? local : item;
           }
           return !item.file || item.file.includes('/') ? item : local;
         });
+        // A freshly installed APK can precede the remote index or a mirror refresh.
+        for(const app of bundled)if(app.id==='winoid.pvz' && !catalog.some(item=>item.id===app.id))catalog.push(app);
         route = result.route;
-        catalogStatus = sources[route][0] + '  ·  ' + catalog.length;
-      } catch { catalogStatus = t('目录加载失败','Catalog unavailable'); }
-      finally { loadingCatalog = false; render(); }
+        catalogStatus = routes[preference]+' → '+sources[route][0]+' · '+catalog.length;
+      } catch { if(current===generation)catalogStatus = t('目录加载失败','Catalog unavailable'); }
+      finally { if(current===generation){ loadingCatalog = false; render(); } }
     }
     win.renderShop = render;
     win.reloadDownloads = loadDownloads;

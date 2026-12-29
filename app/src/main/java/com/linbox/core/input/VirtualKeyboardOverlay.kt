@@ -212,15 +212,15 @@ fun VirtualKeyboardOverlay() {
     LaunchedEffect(posX, posY) { if (!dragging) pos = Offset(posX, posY) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val screenWpx = with(density) { maxWidth.toPx() }
-        val screenHpx = with(density) { maxHeight.toPx() }
+        val screenWpx = constraints.maxWidth.toFloat()
+        val screenHpx = constraints.maxHeight.toFloat()
         val keyH = (42 * scale).dp
         val funcH = (32 * scale).dp
         val gap = (3 * scale).dp
 
         // v2.13.2 布局降级：可用宽度不足（竖屏）时收缩区域，保主键区可用
-        val showNumpad = numpad && maxWidth >= (620 * scale).dp
-        val compactArrows = maxWidth < (560 * scale).dp
+        val showNumpad = numpad && with(density) { screenWpx.toDp() } >= (620 * scale).dp
+        val compactArrows = with(density) { screenWpx.toDp() } < (560 * scale).dp
 
         val freeW = (screenWpx - kbSize.width).coerceAtLeast(0f)
         val freeH = (screenHpx - kbSize.height).coerceAtLeast(0f)
@@ -250,7 +250,7 @@ fun VirtualKeyboardOverlay() {
                     TrackpadRouter.registerPassthrough("vkPanel", it.boundsInWindowCompat())
                 }
                 // 双指捏合缩放（v2.13.2）：放在键体修饰符之前 —— 单指事件仍由子级键优先消费
-                .pointerInput(Unit) {
+                .pointerInput(screenWpx, screenHpx) {
                     detectTransformGestures { _, _, zoom, _ ->
                         if (abs(zoom - 1f) > 0.001f) {
                             pinchZoom *= zoom

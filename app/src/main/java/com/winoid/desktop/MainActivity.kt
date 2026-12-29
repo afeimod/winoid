@@ -42,6 +42,8 @@ import java.util.Locale
 
 /** Offline desktop host. No general purpose JavascriptInterface or remote WebView pages. */
 class MainActivity : ComponentActivity() {
+    private lateinit var pvzSurface: PvzGpuController
+    private val pvz by lazy { PvzRuntime(applicationContext, pvzSurface) }
     private lateinit var desktop: WebView
     private lateinit var root: DesktopInputRootLayout
     private lateinit var desktopFilePicker: DesktopFilePicker
@@ -144,6 +146,7 @@ class MainActivity : ComponentActivity() {
             nativeUiBusy = { nativeUiBusy(includeMusic = false) })
         appWindows = NativeAppWindowController(this, root, desktop, wirelessDebug) { dispatchDesktopEvent("xp:appwindow", it) }
         linuxWindows = LinuxWindowController(this, root, desktop) { dispatchDesktopEvent("xp:linux", it) }
+        pvzSurface = PvzGpuController(this, root, desktop)
         desktopInput = DesktopInputController(this, root, desktop, browserController, appWindows, linuxWindows, ::trustedDesktop)
         desktopFilePicker = DesktopFilePicker(this, ::dispatchDesktopEvent)
         configureDesktop()
@@ -209,6 +212,7 @@ class MainActivity : ComponentActivity() {
         desktop.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                 localDesktopPageReady = false
+                pvz.reset()
                 // A desktop reload must never inherit remote views or a previous document's session.
                 if (::desktopFilePicker.isInitialized) desktopFilePicker.cancel()
                 browserController.destroySession()
@@ -251,6 +255,11 @@ class MainActivity : ComponentActivity() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                 desktopMedia.intercept(request)?.let { return it }
                 if (!isLocalAsset(request.url)) return blockedResponse()
+                if (request.url.path == "/assets/www/ape-pvz/frame") {
+                    if (request.isForMainFrame || request.method != "GET" ||
+                        request.requestHeaders.none { it.key.equals("X-Winoid-APE", true) && it.value == "1" }) return blockedResponse()
+                    return pvz.frame(request.url.getQueryParameter("id"), request.url.getQueryParameter("last")) ?: blockedResponse(404)
+                }
                 if (request.url.path?.startsWith("/assets/www/ape-downloads/") == true) {
                     if (request.isForMainFrame || request.method != "GET" ||
                         request.requestHeaders.none { it.key.equals("X-Winoid-APE", true) && it.value == "1" }) return blockedResponse()
@@ -286,6 +295,7 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                pvz.reset()
                 if (::desktopInput.isInitialized) desktopInput.pause()
                 if (::systemServices.isInitialized) systemServices.cancelPending()
                 if (::embeddedCamera.isInitialized) embeddedCamera.destroySession()
@@ -322,9 +332,9 @@ class MainActivity : ComponentActivity() {
                 }
                 documentCallback = callback
                 allowMultipleDocuments = parameters.mode == FileChooserParams.MODE_OPEN_MULTIPLE
-                val types = parameters.acceptTypes.flatMap { it.split(',') }
-                    .map { it.trim() }.filter { MIME_PATTERN.matches(it) }.distinct().take(16)
-                DesktopFilePickerBus.open(types.ifEmpty { listOf("*/*") }.toTypedArray(), allowMultipleDocuments, "导入文件") { selected ->
+                val types = desktopPickerTypes(parameters.acceptTypes.toList(), MIME_PATTERN)
+                val title = if (types == listOf(".ape")) "选择 APE 安装包" else "导入文件"
+                DesktopFilePickerBus.open(types.toTypedArray(), allowMultipleDocuments, title) { selected ->
                     val current = documentCallback
                     documentCallback = null
                     current?.onReceiveValue(selected)
@@ -362,7 +372,8 @@ class MainActivity : ComponentActivity() {
             requestId = message.optString("requestId").take(128)
             type = message.optString("type")
             val limit = if ((type == "musicOpen" || type == "video" && message.optString("action") == "open") && message.optString("source") == "virtual") MAX_EXPORT_BASE64 + 4096
-                else if (type in setOf("apeDownload", "browser", "browserLayout", "cameraLayout", "musicLayout", "videoLayout", "appWindowLayout", "linuxLayout", "phone")) 16 * 1024 else 4096
+                else if (type == "apePvz" && message.optString("action") == "chunk") 800 * 1024
+                else if (type in setOf("apeDownload", "browser", "browserLayout", "cameraLayout", "musicLayout", "videoLayout", "appWindowLayout", "linuxLayout", "apePvzLayout", "phone")) 16 * 1024 else 4096
             if (type != "exportFile" && raw.length > limit) {
                 respond(reply, requestId, type, false, error = "invalid_request")
                 return
@@ -402,6 +413,7 @@ class MainActivity : ComponentActivity() {
                 }
                 "getDeviceInfo" -> respond(reply, requestId, type, true, JSONObject().apply {
                     put("platform", "Android")
+                    put("bundlePvz", BuildConfig.BUNDLE_PVZ)
                     put("trustedPointer", WebViewMouseInput.isSupported())
                     put("sdkInt", Build.VERSION.SDK_INT)
                     put("release", Build.VERSION.RELEASE)
@@ -427,6 +439,16 @@ class MainActivity : ComponentActivity() {
                         // Stale callers cannot inject an error into a new session.
                         if (failure.code != "stale_session") browserController.emitError(failure.code)
                     }
+                }
+                "arm64Runtime" -> Arm64Environment.handle(applicationContext, message) { data, error ->
+                    runOnUiThread { respond(reply, requestId, type, error == null, data, error) }
+                }
+                "apePvzLayout" -> {
+                    pvzSurface.layout(message)
+                    respond(reply, requestId, type, true, JSONObject())
+                }
+                "apePvz" -> pvz.handle(message) { data, error ->
+                    runOnUiThread { respond(reply, requestId, type, error == null, data, error) }
                 }
                 "apeDownload" -> {
                     val url = BrowserUrlPolicy.normalize(message.optString("url"))
@@ -769,6 +791,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        pvz.foreground = true
+        DesktopAppearanceState.activation++
         wirelessDebug.onResume()
         if (::desktop.isInitialized && desktop.parent != null) desktop.onResume()
         if (::browserController.isInitialized) browserController.onResume()
@@ -789,6 +813,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        pvz.foreground = false
         if (::startupVideo.isInitialized) startupVideo.finish(notify = false)
         wirelessDebug.onPause()
         if (::phoneServices.isInitialized) phoneServices.pause()
@@ -874,6 +899,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (::pvzSurface.isInitialized) { pvz.destroy(); pvzSurface.destroy() }
         ApeDownloads.records(this).unregisterOnSharedPreferenceChangeListener(apeDownloadListener)
         if (::startupVideo.isInitialized) startupVideo.finish(notify = false)
         BrowserPermissionBus.cancel()

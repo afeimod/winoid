@@ -8,6 +8,11 @@ package com.linbox.core.input.gamepad
  * estimate when clamping it to the viewport.
  */
 internal object GamepadFloatingBallLayoutPolicy {
+    data class Inset(val x: Float, val y: Float)
+
+    fun cornerInset(freeWidthPx: Float, freeHeightPx: Float, marginPx: Float): Inset =
+        Inset(marginPx.coerceAtMost(freeWidthPx), marginPx.coerceAtMost(freeHeightPx))
+
     fun shouldSplitPanels(viewportWidth: Float, viewportHeight: Float, hasBrowserItems: Boolean): Boolean =
         hasBrowserItems && viewportWidth >= 480f && viewportWidth >= viewportHeight * 1.25f
 

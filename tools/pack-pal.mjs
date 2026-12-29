@@ -30,8 +30,8 @@ for (const name of ['abc.mkf','data.mkf','fbp.mkf','map.mkf','sss.mkf','m.msg','
     ...Array.from('01234',n=>n+'.rpg'),...Array.from('123456',n=>n+'.avi')]) {
   if(!blocks.some(block=>block.name==='data/'+name))throw Error(`Missing game data: ${name}`);
 }
-const pkg={format:'ape/2',id:'winoid.pal',name:'仙剑奇侠传',version:'1.3.0',blocks,
-  description:'SDLPAL · 含六段原版动画和原存档。八向摇杆、半透明悬浮按键、默认拉伸填满窗口，按键可隐藏或调整位置、大小与透明度，支持桌面悬浮球手柄和键盘、本地存档。',
+const pkg={format:'ape/2',id:'winoid.pal',name:'仙剑奇侠传',version:'1.3.1',blocks,
+  description:'SDLPAL · 按键设置与全屏图标位于窗口最小化按钮旁（需 Winoid 0.7.4）。含六段原版动画和原存档，支持八向摇杆、半透明悬浮按键、拉伸填满窗口、自定义按键、桌面悬浮球手柄和键盘、本地存档。',
   icon:'data:image/png;base64,'+(await readFile(join(engine,'icon.png'))).toString('base64'),
   html:await readFile(join(shop,'../examples/ape/pal/index.html'),'utf8'),resources};
 const header=Buffer.from(JSON.stringify(pkg));
