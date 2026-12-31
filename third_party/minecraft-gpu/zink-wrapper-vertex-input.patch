@@ -1,0 +1,52 @@
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -2849,6 +2849,18 @@
+    default:
+       break;
+    }
++   /* Compatibility trial for the direct Wrapper -> Qualcomm compiler path.
++    * Select this before pipeline keys are initialized: making only a failed
++    * pipeline static would let its vertex layout escape the cache key.
++    * Zink's existing static path retains formats, divisors and GL semantics.
++    */
++   const char *winoid_loader = getenv("WINOID_CUSTOM_DRIVER_LOADER");
++   if (zink_driverid(screen) == VK_DRIVER_ID_QUALCOMM_PROPRIETARY &&
++       winoid_loader && !strcmp(winoid_loader, "wrapper")) {
++      screen->info.have_EXT_vertex_input_dynamic_state = false;
++      fprintf(stderr, "WINOID_GPU_ZINK_VERTEX_INPUT=static reason=wrapper-qualcomm-compat\n");
++   }
++
+    /* TODO: maybe compile multiple variants for different set counts for compact mode? */
+    if (screen->info.props.limits.maxBoundDescriptorSets < ZINK_DESCRIPTOR_ALL_TYPES ||
+        zink_debug & (ZINK_DEBUG_COMPACT | ZINK_DEBUG_NOSHOBJ))
+--- a/src/gallium/drivers/zink/zink_pipeline.c
++++ b/src/gallium/drivers/zink/zink_pipeline.c
+@@ -431,5 +431,28 @@
+          mesa_loge("ZINK: vkCreateGraphicsPipelines failed (%s) topology=%u stages=%u flags=0x%x dynamic_states=%u",
+                    vk_Result_to_str(result), primitive_topology, num_stages, pci.flags, state_count);
++         /* Keep the failed request in the copied diagnostic, even when the
++          * isolated GPU process aborts before the next frame is delivered. */
++         fprintf(stderr, "WINOID_GPU_PIPELINE_STATE=vertex_input:%s bindings:%u attributes:%u stride_dynamic:%u renderpass:%u samples:%u\n",
++                 needs_vi ? "static" : "dynamic", state->element_state->num_bindings,
++                 state->element_state->num_attribs, state->uses_dynamic_stride,
++                 state->render_pass != NULL, (unsigned)ms_state.rasterizationSamples);
++         for (unsigned i = 0; i < state_count; i++)
++            fprintf(stderr, "WINOID_GPU_PIPELINE_DYNAMIC=%s\n", vk_DynamicState_to_str(dynamicStateEnables[i]));
++         for (unsigned i = 0; i < state->element_state->num_attribs; i++) {
++            const VkVertexInputAttributeDescription *a = &state->element_state->attribs[i];
++            fprintf(stderr, "WINOID_GPU_PIPELINE_ATTRIBUTE=location:%u binding:%u format:%s offset:%u\n",
++                    a->location, a->binding, vk_Format_to_str(a->format), a->offset);
++         }
++         fprintf(stderr, "WINOID_GPU_PIPELINE_DEPTH=test:%u write:%u compare:%u stencil:%u clamp:%u clip:%u\n",
++                 depth_stencil_state.depthTestEnable, depth_stencil_state.depthWriteEnable,
++                 depth_stencil_state.depthCompareOp, depth_stencil_state.stencilTestEnable,
++                 rast_state.depthClampEnable, depth_clip_state.depthClipEnable);
++         for (unsigned i = 0; i < blend_state.attachmentCount; i++) {
++            const VkPipelineColorBlendAttachmentState *b = &blend_state.pAttachments[i];
++            fprintf(stderr, "WINOID_GPU_PIPELINE_BLEND=attachment:%u enable:%u src:%u dst:%u op:%u src_alpha:%u dst_alpha:%u alpha_op:%u mask:0x%x\n",
++                    i, b->blendEnable, b->srcColorBlendFactor, b->dstColorBlendFactor, b->colorBlendOp,
++                    b->srcAlphaBlendFactor, b->dstAlphaBlendFactor, b->alphaBlendOp, b->colorWriteMask);
++         }
+          return VK_NULL_HANDLE;
+       }
+    );

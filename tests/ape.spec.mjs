@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
-import {readFile,mkdir,mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {readFile,mkdir,mkdtemp,writeFile,rm,cp} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -511,6 +512,7 @@ test('GitHub listing, invalid packages, cancellation and custom JS isolation',as
   await page.getByRole('dialog').getByText('Cancel',{exact:true}).click();
   await expect(page.locator(icon(custom.id))).toHaveCount(0);
   await install.click();await confirm(page);
+  await page.locator('[data-window-id="apeshop"] .win-min').click();
   await page.locator(icon(custom.id)).dblclick();
   const game=page.frameLocator(app(custom.id));
   await expect(game.locator('body')).toHaveAttribute('data-isolated','yes');
@@ -564,6 +566,21 @@ test('LinBrowser handles share pages and direct APE downloads, then the store re
   await expect(page.locator(icon('winoid.clock'))).toHaveCount(0);
   await confirm(page);
   await expect(page.locator(icon('winoid.clock'))).toBeAttached();
+});
+
+test('documented binary starter packs, installs and reads its Blob in the sandbox',async({page})=>{
+  const dir=await mkdtemp(join(tmpdir(),'winoid-binary-starter-'));
+  let bytes;
+  try {
+    await cp('examples/ape/binary',dir,{recursive:true,filter:path=>!path.endsWith('.ape')});
+    execFileSync(process.execPath,['tools/pack-ape.mjs',dir]);
+    bytes=await readFile(join(dir,'demo.binary.ape'));
+  } finally {await rm(dir,{recursive:true,force:true});}
+  await page.evaluate(bytes=>XP.ape.installFile(new Blob([new Uint8Array(bytes)])),Array.from(bytes));
+  await confirm(page);
+  await expect.poll(()=>page.evaluate(()=>XP.ape.entries().some(p=>p.id==='ape-demo.binary'))).toBe(true);
+  await page.evaluate(()=>XP.launch('ape-demo.binary'));
+  await expect(page.frameLocator(app('demo.binary')).locator('#result')).toContainText('Hello from an APE2 binary block!');
 });
 
 test('local APE2 rejects missing or extra blocks and accepts binary data',async({page})=>{
@@ -736,6 +753,28 @@ test('PVZ stages binary chunks, draws a frame, maps touch and desktop keys, and 
   expect(calls.slice(-3).map(row=>row.slice(0,3))).toEqual([['input',6,106],['input',7,106],['stop',undefined,undefined]]);
 });
 
+test('PVZ launch failure shows its actual cause and provides display settings and retry',async({page})=>{
+  await page.evaluate(()=>{
+    XP.nativeAvailable=true;XP.saveSetting('pvzOptions',{renderer:'software'});
+    XP.browserPost=()=>{};
+    XP.browserRequest=async(type,message)=>{
+      if(type==='arm64Runtime')throw Error('PvZ must not wait for Ubuntu');
+      if(message.action==='prepare')return {cached:true};
+      if(message.action==='diagnostics')return {launchFailure:{stage:'pvz-runtime',detail:'IOException: Cannot run loader: error=13, Permission denied'}};
+      if(message.action==='start')throw Object.assign(Error('pvz_launch_failed'),{code:'pvz_launch_failed'});
+      return {};
+    };
+    XP.launchPvz({name:'PVZ',id:'winoid.pvz'},async()=>({resources:{'pvz.zip':new Blob(['test'])}}));
+  });
+  const failure=page.locator('.pvz-loading');
+  await expect(failure).toContainText('Permission denied');
+  await expect(failure).toContainText('pvz-runtime');
+  await expect(failure.getByRole('button',{name:'Copy diagnostics',exact:true})).toBeVisible();
+  await expect(failure.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
+  await failure.getByRole('button',{name:'Display settings',exact:true}).click();
+  await expect(page.getByRole('menuitem',{name:'✓ CPU compatibility',exact:true})).toBeVisible();
+});
+
 test('Android offline edition assembles the six real PVZ parts even with a stale online catalog',async({page})=>{
   test.setTimeout(150000);
   const root='https://appassets.androidplatform.net/assets/www/';
@@ -777,8 +816,16 @@ test('local installer accepts upper-case .APE reported as audio, shows completio
   await expect(picker).toHaveAttribute('accept','.ape,application/x-winoid-ape');
   await picker.setInputFiles({name:'计时器.APE',mimeType:'audio/ape',buffer:Buffer.from(clock)});
   await expect(page.getByRole('dialog')).toContainText('计时器.APE');
+  await page.evaluate(()=>{
+    window.installProgressSeen=false;
+    const observer=new MutationObserver(()=>{
+      const installing=[...document.querySelectorAll('.ape-job')].some(card=>card.querySelector('strong')?.textContent==='Installing…'&&card.querySelector('progress'));
+      if(installing){window.installProgressSeen=true;observer.disconnect();}
+    });
+    observer.observe(document.querySelector('.ape-jobs'),{childList:true,subtree:true});
+  });
   await confirm(page);
-  await expect(page.locator('.ape-job progress')).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>window.installProgressSeen)).toBe(true);
   const receipt=page.locator('.ape-job[data-done]');
   await expect(receipt).toContainText('Installation complete');
   await page.screenshot({path:testInfo.outputPath('completed.png')});

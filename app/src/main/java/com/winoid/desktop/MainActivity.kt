@@ -44,6 +44,13 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     private lateinit var pvzSurface: PvzGpuController
     private val pvz by lazy { PvzRuntime(applicationContext, pvzSurface) }
+    private lateinit var minecraftDisplay: MinecraftNativeDisplay
+    private val minecraft by lazy { MinecraftRuntime(applicationContext, minecraftDisplay) }
+    private fun openArm64Display() = runOnUiThread {
+        com.winoid.desktop.apps.x11.integration.X11Integration.openWindow()
+        com.winoid.desktop.apps.x11.X11Startup.start(applicationContext)
+    }
+    private val linuxApe by lazy { LinuxApeRuntime(applicationContext, ::openArm64Display) }
     private lateinit var desktop: WebView
     private lateinit var root: DesktopInputRootLayout
     private lateinit var desktopFilePicker: DesktopFilePicker
@@ -80,6 +87,8 @@ class MainActivity : ComponentActivity() {
     private var systemImeVisible = false
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Preparation belongs to the application context and survives Activity recreation.
+        Arm64Environment.startPreparing(applicationContext)
         startupPermissionAttempted = getSharedPreferences(STARTUP_PREFS, MODE_PRIVATE).getBoolean(STARTUP_ATTEMPTED, false)
         val restoredStartupStage = savedInstanceState?.getString(STARTUP_STAGE_STATE)
             ?.takeIf { it in setOf(STARTUP_NEW, STARTUP_RUNTIME, STARTUP_STORAGE, STARTUP_COMPLETE) }
@@ -147,6 +156,7 @@ class MainActivity : ComponentActivity() {
         appWindows = NativeAppWindowController(this, root, desktop, wirelessDebug) { dispatchDesktopEvent("xp:appwindow", it) }
         linuxWindows = LinuxWindowController(this, root, desktop) { dispatchDesktopEvent("xp:linux", it) }
         pvzSurface = PvzGpuController(this, root, desktop)
+        minecraftDisplay = MinecraftNativeDisplay(this, root, desktop)
         desktopInput = DesktopInputController(this, root, desktop, browserController, appWindows, linuxWindows, ::trustedDesktop)
         desktopFilePicker = DesktopFilePicker(this, ::dispatchDesktopEvent)
         configureDesktop()
@@ -213,6 +223,8 @@ class MainActivity : ComponentActivity() {
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                 localDesktopPageReady = false
                 pvz.reset()
+                minecraft.reset()
+                linuxApe.reset()
                 // A desktop reload must never inherit remote views or a previous document's session.
                 if (::desktopFilePicker.isInitialized) desktopFilePicker.cancel()
                 browserController.destroySession()
@@ -260,6 +272,11 @@ class MainActivity : ComponentActivity() {
                         request.requestHeaders.none { it.key.equals("X-Winoid-APE", true) && it.value == "1" }) return blockedResponse()
                     return pvz.frame(request.url.getQueryParameter("id"), request.url.getQueryParameter("last")) ?: blockedResponse(404)
                 }
+                if (request.url.path == "/assets/www/ape-minecraft/frame") {
+                    if (request.isForMainFrame || request.method != "GET" ||
+                        request.requestHeaders.none { it.key.equals("X-Winoid-APE", true) && it.value == "1" }) return blockedResponse()
+                    return minecraft.frame(request.url.getQueryParameter("id"), request.url.getQueryParameter("last")) ?: blockedResponse(404)
+                }
                 if (request.url.path?.startsWith("/assets/www/ape-downloads/") == true) {
                     if (request.isForMainFrame || request.method != "GET" ||
                         request.requestHeaders.none { it.key.equals("X-Winoid-APE", true) && it.value == "1" }) return blockedResponse()
@@ -296,6 +313,7 @@ class MainActivity : ComponentActivity() {
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
                 pvz.reset()
+                minecraft.reset()
                 if (::desktopInput.isInitialized) desktopInput.pause()
                 if (::systemServices.isInitialized) systemServices.cancelPending()
                 if (::embeddedCamera.isInitialized) embeddedCamera.destroySession()
@@ -372,8 +390,9 @@ class MainActivity : ComponentActivity() {
             requestId = message.optString("requestId").take(128)
             type = message.optString("type")
             val limit = if ((type == "musicOpen" || type == "video" && message.optString("action") == "open") && message.optString("source") == "virtual") MAX_EXPORT_BASE64 + 4096
-                else if (type == "apePvz" && message.optString("action") == "chunk") 800 * 1024
-                else if (type in setOf("apeDownload", "browser", "browserLayout", "cameraLayout", "musicLayout", "videoLayout", "appWindowLayout", "linuxLayout", "apePvzLayout", "phone")) 16 * 1024 else 4096
+                else if (type in setOf("apePvz", "apeMinecraft", "apeLinux") && message.optString("action") == "chunk") 800 * 1024
+                else if (type == "apeLinux") 16 * 1024
+                else if (type in setOf("apeDownload", "browser", "browserLayout", "cameraLayout", "musicLayout", "videoLayout", "appWindowLayout", "linuxLayout", "apePvzLayout", "apeMinecraftLayout", "phone")) 16 * 1024 else 4096
             if (type != "exportFile" && raw.length > limit) {
                 respond(reply, requestId, type, false, error = "invalid_request")
                 return
@@ -440,7 +459,15 @@ class MainActivity : ComponentActivity() {
                         if (failure.code != "stale_session") browserController.emitError(failure.code)
                     }
                 }
-                "arm64Runtime" -> Arm64Environment.handle(applicationContext, message) { data, error ->
+                "arm64Runtime" -> if (message.optString("action") == "importDriver") {
+                    DesktopFilePickerBus.openHandler?.invoke(arrayOf("*/*"), false, "导入 ARM64 Bionic Vulkan 驱动（ZIP / TZST）") { uris ->
+                        if (uris.isNullOrEmpty()) respond(reply, requestId, type, true, Arm64Environment.state(applicationContext).put("cancelled", true))
+                        else kotlin.concurrent.thread(name="GpuDriverImport") {
+                            val result=runCatching { GpuDriverStore.install(applicationContext,uris[0]); Arm64Environment.state(applicationContext) }
+                            runOnUiThread { respond(reply,requestId,type,result.isSuccess,result.getOrNull(),result.exceptionOrNull()?.message) }
+                        }
+                    } ?: respond(reply,requestId,type,false,error="picker_unavailable")
+                } else Arm64Environment.handle(applicationContext, message, ::openArm64Display) { data, error ->
                     runOnUiThread { respond(reply, requestId, type, error == null, data, error) }
                 }
                 "apePvzLayout" -> {
@@ -448,6 +475,16 @@ class MainActivity : ComponentActivity() {
                     respond(reply, requestId, type, true, JSONObject())
                 }
                 "apePvz" -> pvz.handle(message) { data, error ->
+                    runOnUiThread { respond(reply, requestId, type, error == null, data, error) }
+                }
+                "apeMinecraftLayout" -> {
+                    minecraftDisplay.layout(message)
+                    respond(reply, requestId, type, true, JSONObject())
+                }
+                "apeMinecraft" -> minecraft.handle(message) { data, error ->
+                    runOnUiThread { respond(reply, requestId, type, error == null, data, error) }
+                }
+                "apeLinux" -> linuxApe.handle(message) { data, error ->
                     runOnUiThread { respond(reply, requestId, type, error == null, data, error) }
                 }
                 "apeDownload" -> {
@@ -792,6 +829,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         pvz.foreground = true
+        minecraft.foreground = true
+        if (::minecraftDisplay.isInitialized) minecraftDisplay.setPaused(false)
         DesktopAppearanceState.activation++
         wirelessDebug.onResume()
         if (::desktop.isInitialized && desktop.parent != null) desktop.onResume()
@@ -814,6 +853,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         pvz.foreground = false
+        minecraft.foreground = false
+        if (::minecraftDisplay.isInitialized) minecraftDisplay.setPaused(true)
         if (::startupVideo.isInitialized) startupVideo.finish(notify = false)
         wirelessDebug.onPause()
         if (::phoneServices.isInitialized) phoneServices.pause()
@@ -900,6 +941,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (::pvzSurface.isInitialized) { pvz.destroy(); pvzSurface.destroy() }
+        if (::minecraftDisplay.isInitialized) { minecraft.destroy(); minecraftDisplay.destroy() }
+        linuxApe.destroy()
         ApeDownloads.records(this).unregisterOnSharedPreferenceChangeListener(apeDownloadListener)
         if (::startupVideo.isInitialized) startupVideo.finish(notify = false)
         BrowserPermissionBus.cancel()

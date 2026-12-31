@@ -6,6 +6,36 @@
 
 ## APE 应用
 
+**Winoid 0.7.33** 针对 0.7.32 在 Adreno 740 加载区块时仍然退出的问题，调整 Vulkan Wrapper 配合 Qualcomm 专有驱动时的着色器输入。软件测试已验证区块顶点属性、纹理、光照、雾和镂空材质。进世界仍需真机确认。见 [0.7.33 说明](docs/MINECRAFT_0.7.33.md)。
+
+**Winoid 0.7.32** 修正 Qualcomm 专有驱动配合 Vulkan Wrapper 时 VirGL 生成的区块顶点输入类型。使用 Sodium 0.8.2 区块着色器和软件 Vulkan 复测，顶点输入类型校验错误从 18 次降至 0 次。Adreno 740 进世界仍需实机确认。见 [0.7.32 说明](docs/MINECRAFT_0.7.32.md)。
+
+**Winoid 0.7.31** 为 Wrapper + Qualcomm 专有驱动试用 Zink 静态管线状态，覆盖动态 stride、深度/模板和拓扑；修复静态路径的拓扑缓存条件，增加与用户日志一致的四种顶点格式及状态切换绘制回归。0.7.30 的静态顶点格式没有解决真机进世界失败，本次仍需手机复测。见 [0.7.31 说明](docs/MINECRAFT_0.7.31.md)。
+
+**Winoid 0.7.25** 修正 Minecraft 原生显示的表面重建：保留 GL 上下文和末帧图像，为 TextureView 的新消费者重建 EGL 窗口，交换失败可恢复。共用 GLFW 显示链增加 GPU 在途帧约束，避免离屏 pbuffer 无限提交未采集的游戏帧、拖慢后续回读。软件夹具复现和对比通过，悬浮球黑屏与自定义驱动的手机实测仍待完成。见 [0.7.25 说明](docs/MINECRAFT_0.7.25.md) 和 [GPU 性能排查](docs/GPU_PERFORMANCE.md)。
+
+**Winoid 0.7.24** 恢复 Bionic VirGL 的共享上下文 fence 等待线程，使用 eventfd 通知替代服务端忙轮询；共享帧槽满时跳过无用回读，补充按采集次数计算的耗时和 Android 交换缓冲耗时。完整路径、测量方法与验证边界见 [GPU 性能排查](docs/GPU_PERFORMANCE.md)。真机帧率改善仍需目标设备复测。
+
+开发者从 [APE 完整制作与打包教程](docs/APE.md) 开始，可直接制作 HTML、二进制 APE2、桌面插件和 Linux ARM64 应用。通用工具新增 manifest.blocks 流式打包；可执行 npm run ape:sdk 生成含四个入门示例的独立开发工具包，npm run ape:test 检查打包行为。
+
+**Winoid 0.7.23** 修正 Minecraft 原生显示在纹理表面临时销毁后永久停止上传的问题，恢复时重用保留纹理。自定义 Vulkan 限定 adrenotools 与 hook 库的导出符号，修正 Android 命名空间函数与同名指针变量冲突；原 APK 的 Bionic 崩溃回归失败，修正版通过。用户设备上的完整游戏与驱动启动仍待复测。见 [0.7.23 说明](docs/MINECRAFT_0.7.23.md)。
+
+**Winoid 0.7.22** 为 Minecraft GPU 预检明确请求 RGBA8 缓冲，修正系统 GLES 因 RGB565 颜色量化而被判绘制失败的问题。原生显示按屏幕刷新调度最新帧，显示 FPS 使用 TextureView 更新次数；自定义 Vulkan 增加崩溃指令、库映射和分步日志，其启动问题仍需真机定位。见 [0.7.22 说明](docs/MINECRAFT_0.7.22.md)。
+
+**Winoid 0.7.21** 补齐默认 Android GPU 与 Bionic Zink 游戏端、服务端的 OpenGL 3.3 / GLSL 330 变量；自定义 Vulkan 驱动支持 ZIP、TZST、TAR.ZST 导入，并使用提供的 Turnip 包验证安装流程。保留着色器和像素回读自检，完整游戏启动仍需手机复测。兼容现有 Minecraft APE 1.0.3。见 [0.7.21 说明](docs/MINECRAFT_0.7.21.md)。
+
+**Winoid 0.7.19** 修复显示传输与 ARM64 native 的 Mesa 加载：默认 PBO/fence 异步读回、共享帧槽与原生纹理显示，分开报告渲染和显示 FPS；新增 Bionic 系统 GLES / Vulkan、自定义 Vulkan 驱动 ZIP 导入和 libadrenotools 接入。Minecraft 提供“Android GPU（系统 GLES）”选项，游戏侧配套设置 OpenGL 3.3 / GLSL 330 覆盖变量；共享显示路径已去掉整帧中间拷贝。兼容现有 Minecraft APE 1.0.3。调用链和验证边界见 [0.7.19 说明](docs/MINECRAFT_0.7.19.md)。
+
+**Winoid 0.7.18** 按提供的 minecraft/mesa、sm 和 sm1 接入 Linux ARM64 Mesa 24.3.4：默认直接 KGSL，可选择 Zink + Turnip；GPU 路径移除 virpipe/VTEST。兼容模式配套设置 GL 3.3 / GLSL 330，自动模式只在 KGSL 与 Zink 间切换。说明与验证边界见 [0.7.18 说明](docs/MINECRAFT_0.7.18.md)。
+
+**Winoid 0.7.17** 修正 0.7.16 把 Android GPU 强制绑定到 Zink 的问题：默认由独立 Bionic 进程调用系统 EGL/GLES，Zink + 系统 Vulkan 独立可选，自检也可分别选择后端。新增实际驱动库、Vulkan 设备和 KGSL 节点诊断；未打包 Turnip 或自定义驱动加载。见 [0.7.17 说明](docs/MINECRAFT_0.7.17.md)。
+
+**Winoid 0.7.14** 修复用户日志确认的 Ubuntu 解压硬链接被拒绝问题：系统拒绝或不支持硬链接时，复制源文件并保留执行权限。覆盖安装后重新准备即可，APE 与存档继续沿用。见 [0.7.14 说明](docs/MINECRAFT_0.7.14.md)。
+
+**Winoid 0.7.13** 在打开应用时后台准备 Linux ARM64，Minecraft 启动前等待并显示解压进度。植物大战僵尸恢复独立的小型运行库，不依赖 Ubuntu 准备完成。Minecraft 启动卡片与标题栏提供明确的显示设置入口，两款游戏保留实际启动错误。覆盖安装即可，APE 与存档继续沿用。范围与验证边界见 [0.7.13 说明](docs/MINECRAFT_0.7.13.md)。
+
+**Winoid 0.7.12** 修复 Linux 首次解压缺少 Android zstd JNI 库的问题，主应用与 X11 模块统一使用 Android AAR；ARM64 面板增加原生 X11 显示入口和实际连接状态，共用 Android 显示套接字。继续配套 Minecraft APE 1.0.3，覆盖安装 APK 即可，无需重装 APE。修复与验证范围见 [0.7.12 说明](docs/MINECRAFT_0.7.12.md)；共享 Ubuntu、Mesa 与游戏运行方式见 [0.7.11 说明](docs/MINECRAFT_0.7.11.md)。Wine/FEX 本体未内置，硬件加速仍需真机验证。
+
 **Winoid 0.7.1** 更新了植物大战僵尸 ARM64 运行库，兼容原 1.0.0 APE，增加画面传输备用通道和退出诊断。悬浮球和手柄使用窗口实际像素定位，避免启动缩放造成偏移。
 
 **Winoid 0.7** 新增下载线路选择，支持 GitHub 直连、API、CDN 和两条代理，选择会保留。悬浮球每次进入前台回到右上角，菜单适配 XP 和 Win12 浅色、深色及减少动效设置。
@@ -62,6 +92,10 @@ LinBrowser 图标打开同一 XP 窗口内嵌的参考浏览器，网页使用 A
 ```
 
 Debug APK：`app/build/outputs/apk/debug/app-debug.apk`。Release 任务默认生成**未签名** APK；请使用自己的密钥签名后再安装或分发。项目不包含签名私钥。
+
+### 重压 Linux 运行环境
+
+普通 Gradle 构建直接打包现有的 `.tar.zst` 文件。要单独重压 `app/src/main/assets/linux-arm64/` 中的 Ubuntu 和图形库，可用 Python 3.11+ 和 zstd 执行 `python3 tools/runtime/pack-linux.py --recompress`。脚本使用 Zstd 22 级压缩，保留 4 MiB 解压窗口，核对解压后的 tar 内容后更新 `runtime.json` 中的大小和 SHA-256，保持镜像 ID 不变。完整重建镜像也使用相同的压缩参数。
 
 ### GitHub Actions
 

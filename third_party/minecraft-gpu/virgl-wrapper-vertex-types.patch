@@ -1,0 +1,64 @@
+--- a/src/vrend_renderer.c
++++ b/src/vrend_renderer.c
+@@ -349,6 +349,7 @@
+    uint32_t use_core_profile : 1;
+    uint32_t use_external_blob : 1;
+    uint32_t use_integer : 1;
++   uint32_t wrapper_integer_inputs : 1;
+    /* these appeared broken on at least one driver */
+    uint32_t use_explicit_locations : 1;
+    /* threaded sync */
+@@ -2904,6 +2905,12 @@
+          return EINVAL;
+       }
+ 
++      if (vrend_state.wrapper_integer_inputs && util_format_is_pure_integer(elements[i].src_format)) {
++         if (util_format_is_pure_uint(elements[i].src_format))
++            v->unsigned_int_bitmask |= 1u << i;
++         else
++            v->signed_int_bitmask |= 1u << i;
++      }
+       v->elements[i].type = type;
+       if (desc->channel[0].normalized)
+          v->elements[i].norm = GL_TRUE;
+@@ -2959,8 +2966,14 @@
+       return;
+    }
+ 
+-   if (ctx->sub->ve != v)
+-      ctx->sub->vbo_dirty = true;
++   if (ctx->sub->ve != v) {
++      const struct vrend_vertex_element_array *prev = ctx->sub->ve;
++      if (vrend_state.wrapper_integer_inputs &&
++          (!prev || prev->signed_int_bitmask != v->signed_int_bitmask ||
++           prev->unsigned_int_bitmask != v->unsigned_int_bitmask))
++         ctx->sub->shader_dirty = true;
++      ctx->sub->vbo_dirty = true;
++   }
+    ctx->sub->ve = v;
+ }
+ 
+@@ -3537,7 +3550,7 @@
+       bool add_alpha_test = true;
+ 
+       // Only use integer info when drawing to avoid stale info.
+-      if (vrend_state.use_integer && sub_ctx->drawing &&
++      if ((vrend_state.use_integer || vrend_state.wrapper_integer_inputs) && sub_ctx->drawing &&
+           type == PIPE_SHADER_VERTEX) {
+          key->vs.attrib_signed_int_bitmask = sub_ctx->ve->signed_int_bitmask;
+          key->vs.attrib_unsigned_int_bitmask = sub_ctx->ve->unsigned_int_bitmask;
+@@ -6434,6 +6447,14 @@
+    }
+ 
+    vrend_state.use_integer = use_integer();
++   vrend_state.wrapper_integer_inputs = false;
++   const char *loader = getenv("WINOID_CUSTOM_DRIVER_LOADER");
++   const char *renderer = (const char *)glGetString(GL_RENDERER);
++   if (!gles && loader && !strcmp(loader, "wrapper") && renderer &&
++       !strncmp(renderer, "zink ", 5) && strstr(renderer, "(QUALCOMM_PROPRIETARY)")) {
++      vrend_state.wrapper_integer_inputs = true;
++      fprintf(stderr, "WINOID_GPU_VIRGL_VERTEX_INPUT=typed reason=wrapper-qualcomm-compat\n");
++   }
+ 
+    init_features(gles ? 0 : gl_ver,
+                  gles ? gl_ver : 0);

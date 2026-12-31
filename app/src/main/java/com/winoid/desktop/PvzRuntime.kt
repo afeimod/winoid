@@ -33,6 +33,7 @@ internal class PvzRuntime(private val context: Context, private val gpu: PvzGpuC
     private var renderer = "software"
     private var speed = 1000
     private var sharedRoot: File? = null
+    private var launchStage = "idle"
     @Volatile private var receivedAt = 0L
     @Volatile private var receivedFrames = 0L
     private var reportAt = 0L
@@ -59,7 +60,8 @@ internal class PvzRuntime(private val context: Context, private val gpu: PvzGpuC
             } catch (error: Exception) {
                 android.util.Log.w("PvzRuntime", "Game action failed", error)
                 if (message.optString("action") != "input") {
-                    stop()
+                    LaunchFailure.record(root, message.optString("action"), launchStage, error)
+                    runCatching { stop() }
                     reply(null, when (error) {
                         is PvzGpuController.Failure -> error.code
                         is IllegalArgumentException -> error.message
@@ -73,6 +75,9 @@ internal class PvzRuntime(private val context: Context, private val gpu: PvzGpuC
     private fun command(msg: JSONObject): JSONObject? {
         val id = msg.optString("session").take(80)
         val action = msg.getString("action")
+        if (action == "diagnostics") return JSONObject().put("hostVersion", BuildConfig.VERSION_NAME)
+            .put("launchFailure", LaunchFailure.read(root)).put("gameLog", LaunchFailure.tail(log))
+            .put("runtimeRoot", sharedRoot?.path ?: "").put("runtimePreparation", Arm64Environment.state(context))
         if (action == "remove") {
             stop()
             check(root.deleteRecursively())
@@ -84,6 +89,7 @@ internal class PvzRuntime(private val context: Context, private val gpu: PvzGpuC
             require(id.isNotEmpty() && msg.optLong("size") == pin.last().toLong()) { "pvz_wrong_package" }
             session = id
             home.mkdirs()
+            LaunchFailure.clear(root)
             val cached = game.isDirectory && listOf("pvz-portable", "main.pak", "lib/display.so", "egl.json")
                 .all { File(game, it).length() > 0 }
             if (!cached) {
@@ -106,12 +112,16 @@ internal class PvzRuntime(private val context: Context, private val gpu: PvzGpuC
             }
             "start" -> {
                 check(process == null)
+                launchStage = "game-extraction"
                 if (!game.isDirectory) unpack()
-                sharedRoot = Arm64Environment.prepare(context)
+                launchStage = "pvz-runtime"
+                sharedRoot = Arm64Environment.preparePvz(context)
                 speed = msg.optInt("speed", 1000).coerceIn(1000, 3000)
                 val native = msg.optString("renderer") == "android" && gpu != null
+                launchStage = "gpu"
                 val socket = if (native) gpu!!.prepare(id, msg.getJSONObject("layout"), msg.optBoolean("performance", true)) else null
                 renderer = if (socket != null) "android" else "software"
+                launchStage = "game-process"
                 start(id, socket)
                 process?.let { send(it, 8, speed, 0) }
                 return JSONObject().put("renderer", renderer).put("speed", speed)

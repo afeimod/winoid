@@ -17,16 +17,32 @@ import android.widget.TextView
  */
 class CameraPreviewInstrumentation : Instrumentation() {
     private var pvzGpuOnly = false
+    private var linuxArm64Only = false
+    private var minecraftDisplayOnly = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         pvzGpuOnly = arguments?.getString("check") == "pvzGpu"
+        linuxArm64Only = arguments?.getString("check") == "linuxArm64"
+        minecraftDisplayOnly = arguments?.getString("check") == "minecraftDisplay"
         start()
     }
 
     override fun onStart() {
         val results = Bundle()
         try {
+            if (minecraftDisplayOnly) {
+                verifyMinecraftDisplayRecovery(this)
+                results.putString("stream", "Minecraft retained frame, TextureView reattachment and display teardown: PASS\n")
+                finish(Activity.RESULT_OK, results)
+                return
+            }
+            if (linuxArm64Only) {
+                verifyAndroidLinuxImage(targetContext)
+                results.putString("stream", "Android zstd JNI, streamed Linux image extraction and executable shells: PASS\n")
+                finish(Activity.RESULT_OK, results)
+                return
+            }
             if (pvzGpuOnly) {
                 verifyPvzGpuStartupWithoutDrawing(this)
                 results.putString("stream", "Occluded PvZ surface, Android EGL first frame and restart: PASS\n")

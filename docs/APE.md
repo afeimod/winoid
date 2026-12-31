@@ -1,272 +1,474 @@
-# Winoid 0.7.3 · APE 制作、安装与上架手册
+# APE 开发、制作、测试与打包教程
 
-## 0.7.3 快速安装
+本文以仓库中的 Winoid 0.7.24 实现为准，面向制作新应用的开发者。普通网页 APE、带二进制资源的 APE2、通用 Linux ARM64 应用都可以使用同一个打包工具。旧版植物大战僵尸安装说明和分发操作保留在 [0.7.3 历史手册](APE_LEGACY_0.7.3.md)。
 
-两款 APK 的包名都是 com.winoid，版本号都是 0.7.3，版本代码 40。选装其中一款即可。沿用旧版的签名才能覆盖安装。签名不一致时，先保留原应用和存档，避免直接卸载。
+## 1. 先选择运行方式
 
-| 文件 | 用法 |
-|---|---|
-| Winoid-0.7.3-PVZ-Offline.apk | 打开 APE 应用商店 → 游戏 → 植物大战僵尸 → 安装。商店从 APK 中读取六个分卷。可断网使用。 |
-| Winoid-0.7.3.apk | 常规版。打开商店 → 本地安装，选择下面的完整包。在线目录发布后也可下载。 |
-| 植物大战僵尸-1.1.0.ape | 完整的 APE2 文件，可本地安装或上传网盘。请勿用同名的仓库首卷代替。 |
-| 植物大战僵尸上架模板.link.json | 已填写完整文件的大小和 SHA-256。替换示例地址和提取码后用于外链上架。 |
+| 目标 | 选择 | 打包结果 | 运行环境 |
+|---|---|---|---|
+| 计数器、工具、单页游戏、桌面插件 | HTML + 内联 JS/CSS | APE v1，UTF-8 JSON | Android WebView 或桌面网页预览 |
+| WebAssembly、大图片、音视频、二进制数据 | HTML + blocks | APE v2，APE2 二进制容器 | 同上，数据块以 Blob 提供 |
+| 原生 Linux aarch64 ELF、Shell 脚本、X11 软件 | linux-arm64 启动清单 | APE v2，内含 linux.zip | Android 版共享 Ubuntu ARM64 环境 |
+| 项目已有 Minecraft / PVZ 专用运行器 | 对应专用打包脚本 | 专用 APE2 | APK 与固定校验的游戏资源配套 |
 
-从原签名 0.7、0.7.1 或 0.7.2 覆盖更新后，可直接启动已安装的植物大战僵尸 1.0.0 或 1.1.0。此修复只需更新 APK，APE 和玩家存档继续使用。请勿卸载游戏或清除应用数据。
+APE 是 Winoid 的应用分发格式。给 APK、EXE 或 ZIP 改后缀不能转换程序。普通 HTML APE 不直接运行系统命令。Linux APE 安装时明确提示原生程序可以访问 Winoid 应用文件；它与网页 iframe 的隔离边界不同。
 
-首次打开植物大战僵尸时建议保留至少 1.5 GB 可用空间。等待校验、解压和游戏自身加载完成，点击开始。新建玩家时可点标题栏键盘图标输入英文或数字，点“输入”，再点游戏内“确认”。也可用悬浮球键盘。标题栏 ⛶ 切换全屏，默认画面拉伸。点种子包后再点草地种植。建议通过游戏菜单正常返回后再关闭窗口。
+通用 Linux 启动清单当前支持 android、android-compat、zink、software 四种渲染选项。Minecraft 另外提供 gles-system、zink-system、zink-custom；这些 Bionic 选项不能直接填进通用 Linux 清单。Wine、FEX 需要另外安装并提供对应环境，不随 APE 格式自动获得。
 
-游戏工具栏默认选择“自动 GPU”，通过 Android 原生 EGL/GLES2 与 TextureView 显示，失败时自动重启为 CPU 兼容模式。也可手动选择 Android GPU 或 CPU；切换渲染方式会重新启动游戏。速度可实时选择 1×、1.5×、2×、3×，性能提示开关在下次启动生效，是否支持取决于 Android 系统。状态栏显示实际渲染模式、帧率和倍速；GPU 驱动和性能提示状态可查看提示文字。原生 GPU 路径及实际提升幅度仍需目标手机验证。
+## 2. 准备开发工具
 
-0.7.3 预先创建独立的 SurfaceTexture 和 Surface，修复加载提示完全遮住 TextureView 时等待显示回调、进而导致 GPU 启动超时的问题。键盘、全屏、渲染方式、倍速和性能提示移到标题栏，与最小化按钮同一行；窄窗口可从最小化按钮旁的 ☰ 菜单访问全部功能。全屏时右上角保留退出全屏和菜单。GPU 显示组件初始化失败会显示专门提示，不再误报为存储或执行权限问题。
-
-桌面悬浮球在 Winoid 进入前台时回到右上角。可以拖动，重新进入前台和屏幕尺寸改变时重置。球菜单跟随 XP、Win12 浅色和深色。已开启的功能会点亮，开启减少动态效果后关闭弹出和旋转动画。
-
-## 从零做第一个 APE
-
-下文命令在项目根目录、Linux 或 macOS 的终端执行。使用 Node.js 22 与 npm，打包脚本只用 Node 内置模块。完整工程要运行自动化测试时再执行 npm ci。独立工具包可以直接用 node tools/pack-ape.mjs 代替 npm run ape:pack --，用 node tools/index-ape.mjs 代替 npm run ape:index。独立工具包内生成的是测试目录，正式发布请将应用文件拷回完整仓库再重建索引，避免用测试目录覆盖已有商品。
-
-1. 新建 examples/ape/counter/，准备一张 PNG 图标，命名为 icon.png。可先复制 examples/ape/clock/icon.png 用于本地试打包。
-2. 将下文的计数器 JSON 保存为 manifest.json，HTML 保存为 index.html。三个文件都放在 counter 目录下。ID 一旦发布就保持不变，后续升级增加 version。
-3. 打包，复制完整包到手机 Download，在 Winoid 商店点“本地安装”。安装确认框里核对名称、ID、版本和来源。打开计数器，点几次，关闭再打开验证计数。直接双击源 HTML 不会注入 ape 接口。
-4. 发布前在项目根目录运行以下命令。先检查生成的安装包，再决定是否加入正式目录。
+只制作 HTML APE：Node.js 22 和终端即可，打包脚本只依赖 Node 内置模块。Linux APE 另需 Python 3；二进制程序需要开发者自己的 ARM64 Linux 编译工具。制作 APE 无需编译 Android APK。
 
 ~~~sh
 node --version
-npm run ape:pack -- examples/ape/counter
-ls -lh examples/ape/counter/demo.counter.ape
-sha256sum examples/ape/counter/demo.counter.ape
+python3 --version
+node tools/pack-ape.mjs examples/ape/counter
 ~~~
 
-### 接入已有项目
+以下命令均从仓库根目录执行。完整前端测试需要先执行 npm ci。离线资源应由开发者自己准备，并确认程序、字体、图片、音视频和游戏数据的分发许可。
 
-- HTML 游戏先构建出可离线访问的单页，内联 CSS 和 JS。音频、图片等小文件可以用 data URL。普通脚本通过 ape.resources 读取在 manifest.json 中声明的文本资源。保存设置时调用 ape.save，建议每次保存完整对象。
-- 二进制资源多的 WebAssembly 游戏可参考 examples/ape/pal/index.html 和 tools/pack-pal.mjs。用 Blob 分块存储，启动后按需解码。游戏循环中应记录按下和抬起两种事件，窗口失去焦点时释放按键。
-- Android APK、Windows EXE、ARM64 Linux ELF 各自有不同的运行环境。改扩展名无法转换应用。普通 APE 运行在网页沙箱内，不能请求运行任意系统程序。植物大战僵尸使用本版本专用的固定运行组件。
+可使用 tools/package-ape-sdk.py 生成只含工具、教程和四个入门示例的独立开发包。解压后直接用 node 命令，无需 npm 安装。它的 apeshop 是空的测试商店，不能覆盖正式目录。
 
-## 使用
+主要文件：
 
-商店“本地安装”按文件名末尾的 .ape 筛选，大小写均可。若只看到 Winoid 文件夹，点“存储权限”进入资源管理器授权，重新打开选择窗口，进入手机共享存储的 Download 文件夹。复合后缀 .ape.1、.ape.zip 不会显示。文件管理器也可双击完整包，先看上方的读取进度，核对安装确认框后点“安装”。写入存储时显示动态进度条，完成卡片可直接打开应用。取消或安装失败不会显示成功提示。
+| 文件 | 用途 |
+|---|---|
+| tools/pack-ape.mjs | HTML、二进制 blocks、通用 Linux 打包 |
+| tools/index-ape.mjs | 扫描商店分类，生成在线和内置目录 |
+| tools/stage-ape2.mjs | 把完整 APE2 分成 32 MiB 商店分卷 |
+| examples/ape/counter/ | 最小可运行 HTML 示例 |
+| examples/ape/clock/ | 桌面插件与配置同步示例 |
+| examples/ape/binary/ | 可直接打包的二进制资源示例 |
+| examples/ape/linux-probe/ | Linux 入口与图形自检示例 |
+| app/src/main/assets/www/ape-runner.html | 注入接口、输入转发与沙箱运行实现 |
+| app/src/main/assets/www/ape.js | 安装、保存、升级、窗口和商店实现 |
 
-- XP / Win12 桌面或开始菜单打开 **APE 应用商店**。在“发现”选择安装，或选“本地安装”选择 `.ape` 文件。在资源管理器的 C 盘或已授权手机存储 D 盘双击安装包也可以安装。
-- 桌面双击图标运行。删除桌面图标只隐藏入口；在“已安装”中可以恢复图标、打开或卸载。相同 ID 替换时保留配置，卸载时删除该应用配置和插件。
-- 时钟：开启“固定到桌面”，可拖动插件或拖右下角缩放。双击插件打开设置。1.2.0 版可直接点选样式和主题，点击色块在窗口内通过色板、RGB 滑块或十六进制值调色。数字与翻页共用一组时、分、秒颜色，指针单独保存一组。背景不透明度为 0 时文字、刻度和指针仍然可见。
-- HTML 浏览器：1.3.0 启动时显示仓库根目录的 `五子棋.html`，可切换人机和双人模式。安装后默认关联 `.html` 和 `.htm`，卸载后恢复原有关联。旧版请在“发现”中选择“更换版本”。预览时可双指缩放，点百分比按钮恢复适应窗口。点“全屏”隐藏桌面和浏览器工具栏，点“退出全屏”或按返回键恢复，不重新加载页面。
-- Android 选“打开项目”，在资源管理器进入 C 盘或已授权 D 盘，双击项目的入口 HTML。浏览器预览版也可选择整个文件夹，优先打开 `index.html`。“打开文件”仅导入单个文件，不自动授权相邻目录。源码修改仅用于预览，不回写文件。
-- 资源管理器从入口文件所在目录向下解析静态引用，包括样式表、经典脚本、图片、音视频、CSS 的 `url()` 和 `@import`。资源最多 128 个、共 16 MiB，展开后数据 URL 总量不超过 48 MiB。项目脚本在独立沙箱内执行，不能直接访问桌面或原生接口。不支持联网、后端、动态文件请求或依赖本地模块解析的工程；此类工程需要先构建为静态页面。
+## 3. 从零制作第一个应用
 
-## 网盘和直链下载
+创建目录：
 
-Android 版在商店点“链接下载”，粘贴 HTTP 或 HTTPS 地址。网盘分享页选“浏览器打开”，在内置 LinBrowser 完成登录、提取和下载。指向完整 APE 文件的地址可以选“直链下载”，由同一个下载器保存到本地。下载时保留 .ape 后缀。网页预览版可在下载后使用“本地安装”。
+~~~text
+examples/ape/my-counter/
+  manifest.json
+  icon.png
+  index.html
+~~~
 
-LinBrowser 下载完成的 .ape 会出现在商店“已下载”，关闭浏览器或重启后仍可读取。点“安装”先检查包格式并核对名称、来源和版本，确认后才写入桌面。删除或移动已下载的文件后可用“本地安装”重新选择。普通下载链接无需 GitHub 或商店目录，也没有目录提供的摘要校验，建议优先使用可信的 HTTPS 地址。
+icon.png 必须是真实 PNG。建议 96×96，低于 46 KiB；最终 Data URL 不能超过 64000 个字符。试做时可以复制 examples/ape/clock/icon.png。
 
-## 制作与上架
-
-应用目录包含 `icon.png`（建议 96×96、低于 46 KiB）、`index.html` 和 `manifest.json`。以 [时钟源码](../examples/ape/clock) 为例。清单最小示例：
-
-```json
-{
-  "id": "demo.counter",
-  "name": "计数器",
-  "version": "1.0.0",
-  "category": "tools",
-  "description": "点击计数，自动保存进度。"
-}
-```
-
-```html
-<!doctype html>
-<meta charset="utf-8">
-<button></button>
-<script>
-  const button = document.querySelector('button');
-  let count = ape.state.count || 0;
-  button.textContent = count;
-  button.onclick = () => {
-    button.textContent = ++count;
-    ape.save({count});
-  };
-</script>
-```
-
-从仓库根目录执行（把目录名换成自己的）：
-
-```sh
-npm run ape:pack -- examples/ape/clock
-npm run ape:pack -- examples/ape/clock --publish
-```
-
-第一条仅在源码目录生成 `winoid.clock.ape`。第二条写入 `apeshop/widgets/winoid.clock.ape` 并重新扫描生成 `apeshop/index.json`，**不会自动提交或推送**。发布更新时更改版本号，将目录和安装包一起推送到 `afeimod/winoid` 的 `main` 分支。Gradle 和 `npm run preview` 直接使用同一个目录。
-
-也可以直接放入、移动或删除包，例如 `apeshop/tools/时钟.ape`、`apeshop/games/五子棋.ape`，然后运行 `npm run ape:index`。脚本从各分类包中提取图标、简介、版本和 ID，生成相对路径和 SHA-256；同一 ID 只保留一个包。商店只读取 JSON，不执行远程索引脚本。
-
-`category` 指定一级分类目录：`widgets` 桌面插件、`tools` 实用工具（默认）、`games` 游戏。自定义分类以小写英文字母开头，只含小写字母、数字和短横线，最多 32 位。商店根据目录项 `file` 的第一段自动生成筛选按钮。调整分类时请从原目录移除旧包。
-
-### 用网盘或直链上架
-
-把完整的 .ape 上传到文件服务器或网盘。在 apeshop/games/ 下添加 demo.game.link.json，实用软件则放在 apeshop/tools/ 下。示例中的地址需要替换成自己的真实地址，ID 和版本要与包内一致。
+将下列内容保存为 manifest.json：
 
 ~~~json
 {
-  "id": "demo.game",
-  "name": "示例游戏",
-  "description": "单机小游戏",
+  "id": "example.my-counter",
+  "name": "我的计数器",
   "version": "1.0.0",
-  "shareUrl": "https://cloud.example/share/123",
-  "shareCode": "abcd",
-  "downloadUrl": "https://cdn.example/demo.game.ape"
+  "category": "tools",
+  "description": "一个关闭后仍保留次数的离线应用。"
 }
 ~~~
 
-- shareUrl 是网盘分享页，shareCode 是可选的公开提取码。点“网盘下载”会打开 LinBrowser，按网页提示完成提取、登录和下载。
-- downloadUrl 指向完整文件，允许带查询参数。点“直链下载”会加入 LinBrowser 队列。Android 版会随下载保留预期 ID 和版本，安装时检查。
-- 两种 URL 至少填写一种，只接受 HTTP 或 HTTPS。可选填整包字节数 size、64 位小写十六进制 sha256 和图标 icon（图片 Data URL）。网盘文件会按包内 ID 和版本与当前目录匹配，匹配后核对已提供的大小和摘要。未匹配的文件按普通本地包处理，安装前请核对确认框里的应用和来源。
-- 运行 npm run ape:index 生成目录。链接条目会写入在线目录和构建 APK 时使用的内置目录，无需把 .ape 上传到 GitHub。一个 ID 只能有一条记录，改用外链前先将该 ID 的原包和分段移出分类目录。已发布的 APK 通过在线目录获取新条目。
-- 用源码打包时，也可直接在 manifest.json 填入这些 URL 和提取码，运行 npm run ape:pack -- 应用目录 --publish。脚本会把完整包写到源码目录，在分类目录生成含大小和 SHA-256 的 .link.json。上传该完整包后再发布目录。
+将下列内容保存为 index.html：
 
-## 桌面悬浮球与游戏按键
-
-打开桌面悬浮球的虚拟手柄或键盘即可控制当前 APE 窗口。手柄按桌面设置映射到键盘事件，应用可以监听 keydown 和 keyup。切换或最小化窗口会释放原窗口的按键。已聚焦的文本框使用 WebView 原生按键编辑，桌面插件不接收转发的游戏输入。
-
-## 在线游戏测试
-
-`npm run ape:index` 同时更新在线目录 `apeshop/index.json` 和内置目录 `apeshop/bundled.json`。APK 和本地预览只内置时钟与 HTML 浏览器的完整安装包，另可附带外链条目。更新首页后运行 `npm run ape:pack -- examples/ape/browser --publish`。
-
-`apeshop/games/仙剑奇侠传.ape` 使用 SDLPAL WebAssembly 引擎。1.3.0 包含六段原始 AVI 和 0–4 号 RPG 存档。游戏“旧的回忆”菜单显示 1–5 槽，1–4 号保持原位，第 5 槽初始使用 0 号档的副本。桌面 IndexedDB 里的玩家存档优先，覆盖安装保留进度，卸载删除存档。需要支持 WebAssembly 和 DecompressionStream 的 WebView。
-
-默认画面拉伸填满窗口。左侧一体摇杆识别八个方向，斜向长按时交替发送两个相邻方向以适配引擎的四向移动。右侧是确定与菜单。桌面手柄的摇杆 WASD 和十字方向键都可以移动，J、Enter 或空格确认，K 或 Esc 打开菜单或返回。轻点即按下，短触会等游戏循环恢复后再松键，同键连续轻点按顺序处理。右上角“按键设置”中可分别拖动摇杆、菜单和确定键，调节整体大小与不透明度。点“隐藏按键”后点“完成”保存，仍可从右上角进入设置，点“显示按键”恢复。点“重置”会恢复默认布局并显示按键。全屏与窗口模式共用按比例保存的位置。
-
-重打包：将 [SDLPAL Web 版本](https://github.com/sdlpal/demo/tree/c8ce7f1aba73f3c92709ff6a0d0c6b864c42e378) 的 `sdlpal.js` 和 `sdlpal.wasm`（本地命名 `api.wasm`）、[引擎源码](https://github.com/sdlpal/sdlpal/tree/df638445cbc14112a72e9d85ccbc0e43617caf7e) 的 `LICENSE` 和由 `pal/Logo.ico` 转换的 `icon.png` 放在同一目录，运行 `node tools/pack-pal.mjs <引擎目录> [游戏数据目录] [完整包路径]`。脚本校验引擎文件摘要并更新商店索引。引擎许可不涵盖游戏数据，公开推送前请确认有分发授权。
-
-本地安装、网盘分享和直链请使用完整包，默认输出到 build/仙剑奇侠传.ape。商店仓库另存为 32 MiB 一段的文件，首段名为 仙剑奇侠传.ape，后续为 .ape.1、.ape.2 等。只下载首段无法安装。发布在线目录时需要同步目录、首段和全部后续段，商店会逐段校验并自动拼接。安装后可离线启动。
-
-## GitHub 仓库上架实操
-
-以下示例使用项目当前的 afeimod/winoid 仓库和 main 分支。执行 push 会公开发布到已配置的远程分支，先确认仓库、权限、资源分发许可和待提交文件。若仓库使用合并请求，按项目流程合并到 main 后再刷新商店。
-
-### 普通工具、游戏和插件
-
-清单中不填写外部地址。运行打包命令后，应用包和目录同一次提交。使用其他分类时替换 tools 路径。
-
-~~~sh
-npm run ape:pack -- examples/ape/counter --publish
-npm run ape:index
-git status --short
-git add apeshop/tools/demo.counter.ape apeshop/index.json apeshop/bundled.json
-git diff --cached --stat
-git commit -m "上架计数器 1.0.0"
-git push origin main
+~~~html
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我的计数器</title>
+<style>
+  body { margin: 24px; font: 18px system-ui; }
+  button { padding: 12px 24px; touch-action: manipulation; }
+</style>
+<h1>我的计数器</h1>
+<p id="count" role="status"></p>
+<button id="add">加一</button>
+<script>
+  const count = document.getElementById('count');
+  const add = document.getElementById('add');
+  let state = {count: Number(ape.state.count) || 0};
+  const paint = () => { count.textContent = String(state.count); };
+  add.onclick = () => {
+    state.count++;
+    paint();
+    ape.save(state);
+  };
+  paint();
+</script>
+</html>
 ~~~
 
-### 大型 APE2 游戏
-
-植物大战僵尸在工作区已经生成六个分卷。若手上只有交付的完整包，可直接恢复分卷和目录，无需重新编译游戏。将完整包放在项目根目录的 build/ 下。命令的最后一个参数指定商店文件名，须保留 .ape 后缀。
+打包：
 
 ~~~sh
-node tools/stage-ape2.mjs build/植物大战僵尸-1.1.0.ape games 植物大战僵尸.ape
-npm run ape:index
-git add apeshop/games/植物大战僵尸.ape apeshop/games/植物大战僵尸.ape.[1-5] apeshop/index.json apeshop/bundled.json
-git diff --cached --stat
-git commit -m "上架植物大战僵尸 ARM64 1.1.0"
-git push origin main
+node tools/pack-ape.mjs examples/ape/my-counter
+ls -lh examples/ape/my-counter/example.my-counter.ape
+sha256sum examples/ape/my-counter/example.my-counter.ape
 ~~~
 
-首卷与 .1 至 .5 必须全部上传。分卷工具对其他 APE2 也适用，按实际数量提交，删除旧版多出的尾卷。避免使用 Git LFS 指针替换分卷。上架后选择 GitHub 直连并刷新，检查“游戏”中的版本、安装、离线启动、升级保留存档。若使用自己的仓库，需要同时修改 app/src/main/assets/www/ape.js 的地址、index.html 的 connect-src 和 Android 的 ApeShop.kt 白名单，再重新编译 APK。
+将生成的完整文件复制到手机 Download。打开 Winoid → APE 应用商店 → 本地安装 → 选择文件 → 核对名称、ID、版本 → 安装。双击桌面图标运行，点击几次，关闭窗口后重新打开，验证次数保留。
 
-### 选择线路
+双击源 HTML 时没有 ape 接口。应通过商店安装包调试，或在自己的独立浏览器开发页面中显式提供模拟接口；不要将模拟保存逻辑带入正式包。
 
-点击商店顶部“下载线路”。自动模式按 GitHub Raw、GitHub API、jsDelivr、gh-proxy.com、ghproxy.net 顺序尝试。弱网可选国内代理 1 或 2，也能指定 GitHub 直连、API 或 CDN。选择会保存在当前桌面，切换后重新加载目录。优先线路失败会切换备用线路，底部状态栏显示实际来源，下载时显示平均速度，确认框显示包的来源。代理是第三方服务，连通性、缓存和速度随网络变化。它们只处理此公开商店的请求。网盘和普通外链单独交给 LinBrowser。
+## 4. manifest.json 字段
 
-大包最多同时读取两个分卷，按原编号拼接。每个有摘要的分卷独立验证。代理和 CDN 返回的目录先与 APK 发布时的目录或另一条线路核对。旧目录缺少摘要时会额外核对包内容。SHA-256 可检查文件完整性，不能证明作者身份。离线 APK 含文件的版本会优先从本地安装植物大战僵尸。
+| 字段 | 类型 / 默认值 | 约束与用途 |
+|---|---|---|
+| id | 必填字符串 | 2–63 字符，以小写字母开头，后续只能是小写字母、数字、点、短横线 |
+| name | 必填字符串 | 非空，最多 48 字符 |
+| version | 必填字符串 | 非空，最多 24 字符；建议使用 1.0.0 形式，工具不执行语义版本排序 |
+| description | 必填字符串 | 非空，最多 240 字符 |
+| category | tools | widgets、tools、games 或自定义分类 |
+| widget | false | true 时允许创建桌面插件，不能与 Linux 启动器并用 |
+| resources | 字符串数组 | 包内文本文件；支持 html/css/js/txt/json |
+| blocks | 字符串数组 | 包内非空二进制文件路径；生成 APE2；不能与 launcher 并用 |
+| launcher | 对象 | Linux 启动声明，见第 8 节 |
+| shareUrl | 可选 HTTP(S) 地址 | 网盘分享页，用于 --publish 外链上架 |
+| shareCode | 可选字符串 | 分享页的公开提取码，最多 64 字符，需要 shareUrl |
+| downloadUrl | 可选 HTTP(S) 地址 | 完整 .ape 文件的下载直链 |
 
-### 用网盘代替仓库分卷
+自定义 category 以小写英文字母开头，只含小写字母、数字和短横线，最多 32 字符。它决定发布目录，不是 HTML 中的文件路径。
 
-1. 在网盘上传完整的 植物大战僵尸-1.1.0.ape，分享给可访问的用户。也可以把同一文件放到 HTTPS 静态服务器。用未登录窗口核实分享页是否可提取，下载后检查文件名和大小。
-2. 复制交付模板为 apeshop/games/植物大战僵尸.link.json。将 shareUrl 改成实际分享页地址，修改或删除 shareCode。直链可单独设置 downloadUrl，也可与网盘并存。模板中的 example.com 和 1234 仅作占位。公开目录不要写账号、Cookie、私密口令或长期访问令牌。
-3. 先将原来的六个分卷移动到商店目录以外。保留备份，切勿同时发布同一 ID 的外链和仓库包。模板使用完整文件摘要。更换文件后用 wc -c 和 sha256sum 重新计算，不能照抄分卷索引的首卷摘要。
-4. 重新扫描并发布。下面的路径限定在本款游戏及目录文件，其他应用不受影响。改用网盘后构建常规 APK，离线 APK 需要本地分卷。
+应用发布后保持 ID 不变。覆盖同一 ID 会替换程序并保留配置和存档；版本字符串本身不会阻止用户安装旧版本。不要复用其他开发者 ID，winoid.html 是项目内置浏览器 ID。
 
-~~~sh
-mkdir -p build/previous-pvz
-mv apeshop/games/植物大战僵尸.ape apeshop/games/植物大战僵尸.ape.[1-5] build/previous-pvz/
-npm run ape:index
-git add -A -- 'apeshop/games/植物大战僵尸*' apeshop/index.json apeshop/bundled.json
-git diff --cached --stat
-git commit -m "将植物大战僵尸改为外链下载"
-git push origin main
-~~~
+resources 路径格式为 ASCII 字母、数字、下划线或短横线目录，加受支持扩展名的文件名。blocks 路径也使用相对路径，可用点分隔文件名，禁止绝对路径、反斜线、空目录段和 . / .. 段。不能重名，也不能与 resources 重名；打包工具读取普通非空文件，不把目录打成数据块。
 
-5. 在商店刷新，点网盘下载，在内置浏览器完成提取。直链可以直接进入下载队列。下载完成后打开商店“已下载”，点安装。若浏览器保存成其他后缀，先核实文件是完整安装包，再恢复 .ape 扩展名并使用“本地安装”。
+## 5. HTML 运行限制与标准接口
 
-**完全不用 GitHub 的方式**　直接分享完整安装包或下载地址。收件人可以在商店点“链接下载”粘贴地址。也可把 .link.json 条目打入自己的 APK 内置目录，执行 npm run ape:index 后重新构建并分发新版 APK。已经发布的客户端要自动看到新条目，仍需更新它访问的在线索引。仅上传到网盘不会自动登记到其他人的商店。
+HTML 在只允许脚本的沙箱 iframe 中执行，不能访问 Winoid 桌面 DOM、Android 原生桥或宿主的本地存储。应用默认离线；不要依赖 CDN、外部脚本、后端、远程字体或运行时网络请求。Vite、React、Vue 等工程应先构建，再将入口合并成可离线执行的页面。不要直接把开发服务器地址或未构建的源码打入包。
 
-## 植物大战僵尸 ARM64 制作和维护
+推荐内联 JS/CSS，小资源用 data URL。声明 resources/blocks 只会提供数据，运行器不会自动把普通相对 URL、fetch、动态 import 或 Emscripten 的资源地址重写为包内资源。图片和音视频可自行创建 Blob URL；Wasm 通常应直接读取 arrayBuffer 并传入 wasmBinary，数据文件交给引擎的虚拟文件系统。仅修改 locateFile 不会解除 fetch 的限制。
 
-本次输入为提供的 pvz/game/pvz-portable、main.pak、properties/、lib/ 和 pvz/pvz.png。脚本保留原程序、资源和所需动态库，忽略指向旧安装路径的外层启动脚本。原始 pvz/ 目录不进入 Git。打包过程没有加入已创建的测试玩家或测试存档。
-
-在 ARM64 Ubuntu 24.04 环境使用 Python 3.12、GCC、binutils、ffmpeg、Node.js、dpkg-query、glibc、Mesa 和 EGL/GLES。脚本使用 /usr/lib/aarch64-linux-gnu 和本机的 swrast_dri.so。建议在配套打包机执行。只想恢复 GitHub 分卷时优先使用上一节的 stage-ape2.mjs。Windows 或 x86 电脑可用完整包重建分卷，无需在本机运行 Linux 游戏。
-
-~~~sh
-file pvz/game/pvz-portable
-readelf -d pvz/game/pvz-portable
-npm run ape:pvz
-sha256sum build/植物大战僵尸.ape build/pvz.zip
-cat app/src/main/assets/pvz.sha256
-npm run ape:index
-./gradlew :app:assembleRelease
-./gradlew -PbundlePvz=true :app:assembleRelease
-~~~
-
-仅更新 APE 版本说明并保留已经固定校验的游戏 ZIP 时，使用 `npm run ape:pvz -- --reuse-archive`。该模式先核对现有 build/pvz.zip 与 APK 中的 pvz.sha256，再生成完整 APE、外链模板和六个分卷；不会重新压缩游戏数据，已有存档和解压缓存可继续使用。
-
-两次 Gradle 构建写入同一个 app/build/outputs/apk/release/app-release-unsigned.apk。需要两个版本时先复制第一份再执行第二次。正式分发时使用自己的固定密钥签名，保管好密钥，不要提交密钥文件。仓库的手动 Android 工作流默认生成常规版。
-
-1. tools/pack-pvz.py 编译 examples/ape/pvz/display.c，按 ELF 依赖收集库和许可说明。原程序采用 SDL2 离屏模式。APK 提供的显示组件将 GLES2 指令交给 Android 原生 GPU；CPU 兼容路径采用 Mesa softpipe 并按 640×480 输出 RGBA 图像。PCM 为 44100 Hz 立体声，键鼠事件经由输入管道送入游戏。
-2. build/pvz-stage/ 压缩为 build/pvz.zip。脚本写入 APE2 头、pvz.zip 数据块和图标，生成 build/植物大战僵尸.ape、外链模板、商店分卷和目录。不要把 pvz.zip 直接当作安装包使用。
-3. app/src/main/assets/pvz.sha256 保存的是内部 ZIP 的 SHA-256 和大小。PvzRuntime.kt 仅允许这个经过固定校验的运行包。初次启动按 512 KiB 分块接收，再验证并解压到应用私有目录。已解压的同版运行组件可复用。下载来源、文件名或应用 ID 都不能代替验证。不要将此入口改成任意命令执行器。
-4. 游戏窗口由 ape-pvz.js 实现。MainActivity.kt 只接收可信桌面发来的运行消息，图像接口只回传相应会话的帧。玩家数据单独保存在私有目录 ape-pvz/profile。关闭窗口停止进程，同 ID 覆盖安装保留存档，在商店卸载会清理数据。
-5. 更换游戏程序、库、压缩参数或显示组件都可能改变 ZIP 摘要。更新版本时同步修改打包脚本的版本号并重新生成 APK 和 APE。先发布兼容的 APK，再发布对应游戏目录。公开分发前确认游戏数据、程序、第三方库的许可与源码提供要求。
-
-### Android 运行库更新
-
-0.7.2 将公共运行环境放入 app/src/main/assets/arm64-linux/。glibc.zip 包含 Termux glibc 2.44 的 ARM64 加载器、动态库及字符转换组件，support.zip 包含 shell、SDL 依赖和 winoid-sdl.so。Arm64Environment.kt 按两个 SHA-256 命名运行目录，校验、解压完成后整体启用。游戏资源与独立 profile 目录继续保留。终端也可通过 winoid-arm64 命令使用公共环境；FEX、Wine 和 x86 根目录为另行安装的可选模块。
-
-普通构建沿用项目内的压缩包。如果需要重新生成，在有 dpkg-deb 的环境下运行以下命令。打包脚本校验输入包的 SHA-256，所用的上游包和许可说明在 tools/pack-arm64-runtime.py 与 app/src/main/assets/licenses/arm64-glibc.txt 中。support.zip 应在配套 ARM64 打包环境生成。
-
-~~~sh
-curl -fLO https://packages.termux.dev/apt/termux-glibc/pool/stable/g/glibc/glibc_2.44_aarch64.deb
-python3 tools/pack-arm64-runtime.py glibc_2.44_aarch64.deb
-python3 tools/runtime/generate-gles-bridge.py
-python3 tools/runtime/pack-support.py
-~~~
-
-### 排查
-
-| 现象 | 检查方法 |
+| 接口 | 含义 |
 |---|---|
-| 找不到游戏 | 常规版需在线目录已发布或本地安装。离线版确认 APK 名含 PVZ-Offline。 |
-| 下载失败、进度重试 | 切换线路，刷新目录，确认分卷齐全，排除旧缓存或分享链接过期。 |
-| Invalid APE | 检查是否只下载了首卷、保存为登录网页、头长度错误或资源块缺失。 |
-| 新玩家无法输入 | 使用标题栏键盘或 ☰ 菜单输入英文字母或数字，随后点游戏里的确认。 |
-| 启动提示包不匹配 | 对照 APK 与 APE 配套版本。原生包按内部 ZIP 校验，改文件名没有作用。 |
-| 启动退出或黑屏 | 记录窗口显示的错误原因、退出码和帧数。确认设备为 ARM64、空间充足。系统禁止执行应用私有目录里的程序时，该机型可能不能运行此版本。 |
-| duplicate ID | 清理同一 ID 遗留的旧包或外链描述，再重建索引。 |
+| ape.lang | zh-CN 或 en |
+| ape.state | 初始 JSON 配置，默认空对象 |
+| ape.save(object) | 全量替换保存，序列化后最多 65536 字符 |
+| ape.resources[path] | 文本资源为字符串；APE2 数据块为 Blob |
+| ape.widget | 当前是否为桌面插件视图 |
+| ape.layout | 插件的位置、尺寸、不透明度等当前配置 |
+| ape.setWidget(options) | 开关或更新插件布局 |
+| ape.setFullscreen(boolean) | 当前仅内置 HTML 浏览器和 PAL 接受此请求；普通应用使用宿主窗口控制 |
+| ape.explore() | 当前仅内置 winoid.html 浏览器接受此请求 |
+| ape.saveGame(object) | PAL 专用接口，普通第三方 ID 不开放 |
 
-## 格式与接口
+ape.save 不会立即修改当前脚本持有的 ape.state 引用。应用维护自己的 state，并监听 apechange 接收宿主后续同步。它是异步消息接口，没有 Promise 或落盘确认返回值。不要在游戏渲染循环里每帧保存；在用户操作后或节流保存，并让应用正常关闭前有机会提交。
 
-安装包没有固定总大小上限，实际可用大小受设备存储、运行内存和 WebView 配额影响。v1 安装包是 UTF-8 JSON，含 `format: "ape/1"`、应用元数据、`icon`（PNG/JPEG/WebP 的 base64 Data URL）、`html`（整个 HTML 字符串）及可选的布尔值 `widget`。目录为 `{ "format": "ape/1", "apps": [...] }`，仓库文件条目包含相同的 ID、名称、版本、简介和图标，以及相对路径 `file`、字节数 `size` 和 `sha256`。目录最多 200 项、512 KiB。虚拟 C 盘普通文件导入仍限制为 3 MiB，较大的 APE 直接进入安装流程，不占用 C 盘。
+~~~js
+window.addEventListener('apechange', event => {
+  if (event.detail.state) {
+    state = event.detail.state;
+    paint();
+  }
+});
+~~~
 
-v2 适合大型二进制资源。开头为 ASCII 字符 APE2，接 4 字节小端无符号 JSON 头长度、UTF-8 JSON 头，最后依序拼接各资源块。头中 format 为 ape/2，blocks 数组逐项声明唯一的 name 和字节数 size。资源块以 Blob 形式进入 ape.resources，包内脚本自行解码。分段目录中 size 是整包大小，sha256 对应首段，parts 按编号顺序列出其余各段的 size 和 sha256。大包建议使用 v2，避免将整个安装包编码成 JSON 字符串。
+普通设置用 ape.save。目前 ape.saveGame 仅允许 winoid.pal，最多 10 个单数字 .rpg 文件，每个不超过 512 KiB；不能将该接口当作通用二进制存档 API，也不能通过冒用保留 ID 获得权限。普通第三方网页应用应将存档控制在 ape.save 的限制内；大存档原生应用可使用 Linux APE 的持久 HOME。不要把大二进制数组塞进 64 KiB 的设置字段。用户覆盖安装通常保留存档，商店卸载会删除该应用配置和存档；删除桌面快捷方式只隐藏入口。
 
-清单可用 `resources` 数组列出包内文本文件（HTML、CSS、JS、TXT、JSON）。运行时通过 `ape.resources[路径]` 获得字符串，应用负责渲染。参见 [浏览器示例](../examples/ape/browser)。
+标准 select、颜色和日期时间输入由宿主提供内嵌面板，应用仍监听 input/change。键盘和虚拟手柄通过 keydown/keyup 转发；游戏要处理按下、抬起和 blur，避免切换窗口后角色持续移动。插件视图不接收普通游戏输入。
 
-ID 为 2 至 63 位小写英文字母、数字、点或短横线，以字母开头。不要复用其他应用 ID；`winoid.html` 保留给本地 HTML 浏览器。名称、版本、简介上限分别为 48、24、240 个字符。
+## 6. 文本资源与二进制资源
 
-应用在独立的沙箱 iframe 中运行，无桌面 DOM 或原生桥访问权限。将 CSS 和 JavaScript 内联，图片、音频和字体使用 data URL。使用以下接口代替 localStorage：
+### 文本资源：APE v1
 
-APE 主窗口中的标准 `select`、颜色和日期时间输入由运行环境提供内嵌选择面板。应用可继续监听 `input`、`change`；点击取消或按返回键可关闭面板。文件选择仍由桌面文件管理器处理。
+例如把 help.txt 放在应用目录，清单添加：
 
-- `ape.lang`：`zh-CN` 或 `en`。`ape.state`：应用的 JSON 配置，初始 `{}`。`ape.save(object)` 全量替换，序列化后最多 65536 个字符。
-- 清单中设置 `"widget": true` 后，主窗口可用 `ape.setWidget({enabled:true, x:400, y:30, width:260, height:130, opacity:90})`。支持部分更新；坐标和尺寸以桌面像素计，`opacity` 为 0–100 的背景不透明度，由插件自行绘制。`enabled:false` 移除插件。
-- 插件复用同一 HTML，通过 `ape.widget` 判断是否为只读插件视图。`ape.layout` 为插件当前配置。监听 `window` 的 `apechange` 事件接收配置变化，`event.detail` 含变化的字段。
-- `winoid.html` 在关联打开时通过 `ape.file` 收到 `{name, html, files}`，`files` 按相对路径保存文本或 `{base64}`。窗口复用时通过 `apechange` 接收新文件。
+~~~json
+"resources": ["help.txt"]
+~~~
+
+应用中读取：
+
+~~~js
+document.querySelector('#help').textContent = ape.resources['help.txt'];
+~~~
+
+这是一段 manifest 对象中的字段，并非独立 JSON 文件。CSS 可以创建 style 标签并设置 textContent；JS 建议构建到入口 HTML。不要指望声明 resources 后 script src="app.js" 就能找到它。
+
+### 二进制资源：APE2
+
+0.7.24 打包工具增加通用 blocks 支持。例如：
+
+~~~text
+my-game/
+  manifest.json
+  icon.png
+  index.html
+  assets/
+    engine.wasm
+    data.bin
+~~~
+
+清单在普通字段外添加：
+
+~~~json
+"blocks": ["assets/engine.wasm", "assets/data.bin"]
+~~~
+
+然后照常执行 node tools/pack-ape.mjs my-game。工具按数组顺序流式追加文件，不将整块二进制转换为 base64。运行时示例：
+
+~~~js
+const wasmBlob = ape.resources['assets/engine.wasm'];
+const dataBlob = ape.resources['assets/data.bin'];
+const wasmBytes = await wasmBlob.arrayBuffer();
+// imports 由引擎提供；WASI、文件系统和宿主函数不会自动注入。
+const instance = await WebAssembly.instantiate(wasmBytes, imports);
+const dataBytes = new Uint8Array(await dataBlob.arrayBuffer());
+~~~
+
+图片和音视频可使用 URL.createObjectURL(blob)，将 URL 交给相应元素，使用完调用 URL.revokeObjectURL(url)。当前沙箱 connect-src 回退为 default-src none，fetch 即使指向 Blob URL 也不能当作通用资源加载方式；应使用 Blob.arrayBuffer() / text()。脚本不允许 blob: 来源，建议内联；字体使用 data:。Wasm 的 imports、内存、虚拟文件系统、音频启动和存档对接仍由应用负责。音频一般需要先有用户交互；依赖 SharedArrayBuffer / 跨源隔离的多线程引擎也需要专门适配，不能仅打包文件后假设可用。
+
+可直接验证仓库示例：
+
+~~~sh
+node tools/pack-ape.mjs examples/ape/binary
+node tools/test-ape-pack.mjs
+~~~
+
+生成 examples/ape/binary/demo.binary.ape，安装后应显示数据块大小和 Hello 文本。
+
+## 7. 桌面插件
+
+清单设置 widget: true，窗口与插件复用同一 HTML。主窗口提供设置，插件根据 ape.widget 显示精简内容：
+
+~~~js
+if (ape.widget) {
+  document.body.classList.add('widget');
+} else {
+  document.querySelector('#pin').onclick = () => ape.setWidget({
+    enabled: true, x: 100, y: 50, width: 260, height: 130, opacity: 90
+  });
+}
+~~~
+
+坐标、尺寸以桌面 CSS 像素计。opacity 范围 0–100，是传给应用的背景透明度配置，应用自行绘制，不是让整个插件文字也一起变透明。enabled: false 移除插件，部分字段可单独更新。通过 apechange 同步设置。完整主题、调色、拖动与缩放行为可参考 examples/ape/clock。
+
+## 8. 通用 Linux ARM64 应用
+
+此方式需要包含共享 Linux 环境的 Android 版 Winoid。网页预览只能验证安装与启动器界面，不能执行 ELF。
+
+目录：
+
+~~~text
+examples/ape/hello-linux/
+  manifest.json
+  icon.png
+  linux/
+    start.sh
+    bin/
+      hello
+    lib/
+      libexample.so
+~~~
+
+manifest.json：
+
+~~~json
+{
+  "id": "example.hello-linux",
+  "name": "Hello Linux",
+  "version": "1.0.0",
+  "category": "tools",
+  "description": "共享 Ubuntu ARM64 上的原生程序示例。",
+  "launcher": {
+    "type": "linux-arm64",
+    "entry": "start.sh",
+    "args": [],
+    "display": "terminal",
+    "renderer": "android"
+  }
+}
+~~~
+
+linux/start.sh 使用 LF 换行：
+
+~~~sh
+#!/bin/sh
+set -eu
+cd /app
+export LD_LIBRARY_PATH="/app/lib:$LD_LIBRARY_PATH"
+printf 'Home: %s\n' "$HOME"
+exec /app/bin/hello
+~~~
+
+entry 相对于 linux/，不能写成 /app/start.sh、linux/start.sh 或 ../start.sh。打包工具创建 linux.zip，自动计算 launcher 中的 size、unpackedSize、sha256、resource；不要手填这些派生字段。args 最多 128 项，每项最多 2048 字符，总计最多 8192 字符，按参数数组传递，不经过 Shell 字符串展开。
+
+display 可选 terminal 或 x11。terminal 的标准输出和错误会显示在启动器日志中，当前界面不是交互式终端仿真器；需要图形窗口的应用选 x11，由宿主打开 X11 显示。Linux 应用程序的工作目录绑定为 /app，持久用户目录映射为 HOME；将存档放在 HOME，避免升级更换程序目录时覆盖存档。共享环境、模块安装与 HOME 绑定以 Arm64Environment / LinuxArm64Environment 为准。
+
+程序必须匹配 aarch64 Linux/glibc 及共享环境的库版本。用 file 和 readelf 检查二进制、加载器及 NEEDED 依赖，不要将 Android/Bionic 的 .so 直接当成 glibc 库。依赖库可随包放入 linux/lib，并在入口中追加搜索目录。打包器把文件标为可执行，解包时再次设置权限；不会把 x86 程序重编译为 ARM64，也不会自动安装 apt 依赖。
+
+~~~sh
+file examples/ape/hello-linux/linux/bin/hello
+readelf -h examples/ape/hello-linux/linux/bin/hello
+readelf -d examples/ape/hello-linux/linux/bin/hello
+node tools/pack-ape.mjs examples/ape/hello-linux
+~~~
+
+Linux APE 可省略 index.html，工具会写入占位 HTML；实际窗口由可信宿主启动器提供，自定义网页不能替换启动命令。首次启动会准备共享镜像和应用资源，后续按摘要复用。修改 payload 后重新打包即可改变摘要。运行器按 ID 保存用户目录；升级时保持 ID。
+
+仓库另附可直接打包、无需编译器的 examples/ape/linux-hello：执行 node tools/pack-ape.mjs examples/ape/linux-hello，安装后输出系统信息并写入持久 HOME。
+
+仓库的 linux-probe 还需要构建产生的 linux/bin/egl-probe，不能只复制清单就得到完整自检程序。制作自己的 Hello 示例时应提供自己的 bin/hello，或把 entry 指向一个只调用系统工具的 start.sh，去掉最后一行 hello 调用。
+
+## 9. 本地调试和回归
+
+先打包和检查，不加 --publish 不会改商店索引：
+
+~~~sh
+node tools/pack-ape.mjs examples/ape/counter
+node tools/pack-ape.mjs examples/ape/binary
+node tools/test-ape-pack.mjs
+npm ci
+npm run check
+npm run preview
+~~~
+
+浏览器打开终端输出的本地预览地址，在商店安装完整 APE。预览服务器只直接提供已允许的内置商店条目，自制包通过“本地安装”选择；不需要将源码复制到宿主 www 目录。
+
+前端回归：
+
+~~~sh
+npx playwright install chromium
+npx playwright test tests/ape-linux.spec.mjs tests/ape-minecraft.spec.mjs
+~~~
+
+主要发布验收步骤：
+
+1. 全新安装，离线启动，缩小窗口和全屏，检查布局与触摸。
+2. 修改配置或存档，关闭、重新打开，再重启 Winoid，确认保存。
+3. 保持 ID 升级到下一个版本，确认配置和存档可读；程序自己负责存档结构迁移。
+4. 测试失焦、最小化、恢复、键盘和虚拟手柄按键释放。
+5. 检查完整包字节数与 SHA-256；从最终发布地址重新下载并本地安装。
+6. Linux、GPU 与原生专用游戏必须在目标 Android 手机上测试；浏览器 mock 或软件图形测试不能替代真机运行。
+
+## 10. 发布、分卷与外链
+
+### 分享完整安装包
+
+把未加 --publish 生成的完整 .ape 交给用户即可，不依赖商店登记。文件名以 .ape 结尾；.ape.1、.ape.zip 不会作为普通本地安装包列出。
+
+### 放入本仓库商店
+
+~~~sh
+node tools/pack-ape.mjs examples/ape/my-counter --publish
+node tools/index-ape.mjs
+git diff -- apeshop
+~~~
+
+没有外链地址时，--publish 写入 apeshop/<category>/<id>.ape 并重建索引。此时不再同时生成源码目录下的完整包；需要单独分享时再运行一次不带 --publish 的命令。
+
+在线目录是 apeshop/index.json，内置目录是 apeshop/bundled.json。普通 APK 只带指定的内置应用和外链元数据，不会因为包进入 apeshop 就把所有大游戏打进 APK。发布时将包、全部分卷或外链描述，以及两份索引一起提交到客户端配置的商店分支。仅在本地运行打包命令不会公开发布。
+
+### 大型 APE2 分卷
+
+~~~sh
+node tools/stage-ape2.mjs examples/ape/binary/demo.binary.ape tools demo.binary.ape
+~~~
+
+每卷最多 32 MiB，首卷为 demo.binary.ape，后续 demo.binary.ape.1、.2……；商店按索引校验和拼接。该工具也可用于大型 Linux APE2，不会重新编译应用。完整包必须保留在分类目录以外，不能拿首卷冒充完整包。
+
+分卷索引的 size 是整包字节数，sha256 是首卷摘要，parts 按顺序记录后续卷的 size/sha256；它与外链条目的整包 sha256 含义不同。不要手工把整包摘要填到首卷字段。工具会替换同名旧卷并清除多出的尾卷。同一 ID 只能有一个商品记录；改文件名或改用外链时先把该 ID 的旧记录移出商店，防止 duplicate ID。
+
+### 使用网盘和下载直链
+
+清单添加真实 shareUrl / downloadUrl，再执行 --publish。工具会：
+
+1. 在源码目录生成完整 <id>.ape。
+2. 在 apeshop/<category>/ 生成 <id>.link.json，其中记录整包大小和 SHA-256。
+3. 重建商店索引。
+
+上传的是完整 .ape。shareCode 是公开提取码，不能放账户密码、Cookie 或访问令牌。至少有一个 HTTP(S) URL；发布前用最终下载文件验证元数据。网盘分享页交给 LinBrowser 打开，完整直链可直接下载，完成后在“已下载”安装。
+
+也可自己创建 .link.json：
+
+~~~json
+{
+  "id": "example.my-counter",
+  "name": "我的计数器",
+  "version": "1.0.0",
+  "description": "离线计数器",
+  "shareUrl": "https://cloud.example/share/replace-me",
+  "shareCode": "abcd"
+}
+~~~
+
+将其放到相应分类目录，再运行 node tools/index-ape.mjs。上面地址必须替换。可选添加 icon 图片 Data URL、整包 size 和 64 位小写十六进制 sha256。发布前移走同 ID 的旧 .ape / 分卷。完全不使用商店时，直接分享完整文件或下载地址即可；上传网盘本身不会自动登记到商店。
+
+## 11. APE 格式规范
+
+### v1
+
+完整文件是 UTF-8 JSON：
+
+~~~json
+{
+  "format": "ape/1",
+  "id": "example.app",
+  "name": "Example",
+  "version": "1.0.0",
+  "description": "Example application",
+  "icon": "data:image/png;base64,...",
+  "html": "<!doctype html><p>Hello</p>",
+  "widget": false,
+  "resources": {"help.txt": "Help text"}
+}
+~~~
+
+icon 示例不是完整 PNG，实际由工具读取 icon.png 生成。清单和成品不同：category、下载地址用于目录，html 和 icon 在打包时嵌入，resources 数组变成名称到文本的对象。
+
+### v2
+
+~~~text
+偏移 0：4 字节 ASCII "APE2"
+偏移 4：4 字节无符号小端整数 N（JSON 头的 UTF-8 字节数）
+偏移 8：N 字节 UTF-8 JSON
+之后：依 blocks 顺序原样拼接资源字节，无额外填充
+~~~
+
+JSON 头与 v1 共用应用字段，但 format 为 ape/2，增加 blocks 数组：
+
+~~~json
+"blocks": [{"name":"assets/engine.wasm","size":12345}]
+~~~
+
+计算长度时按 UTF-8 字节数，不能用 JavaScript 字符串 length。块名唯一，大小必须为正的安全整数，不能与文本资源重名，包尾不能缺失数据或追加多余字节。浏览器将块切成 Blob，Linux 启动器还会核对 linux.zip 的摘要、压缩大小、解压大小、路径与入口。
+
+格式没有统一固定的安装包总大小上限，实际受存储空间、WebView/IndexedDB 配额和内存限制。不要据此假设无限大包必然能装；避免 arrayBuffer() 同时加载所有大块。商店目录仍限制为 200 项、512 KiB，图标和简介也会占目录空间。
+
+## 12. 专用 Minecraft、PVZ 与 APK 维护
+
+普通 APE 不需要改 APK。Minecraft 和 PVZ 专用运行器按 APK 中的配置固定验证内部 ZIP，主要用于已有项目集成，不是任意原生程序入口。新原生应用优先使用第 8 节的通用 Linux 启动器。
+
+~~~sh
+python3 tools/pack-minecraft.py --help
+sed -n '1,120p' tools/pack-pvz.py
+~~~
+
+调用前阅读脚本输入要求和 [Minecraft 示例说明](../examples/ape/minecraft/README.md)。脚本收集指定运行库、资源、许可证并生成 APE2。更换固定游戏 ZIP 后，必须同步 APK 的 pin 配置与 APE；只改包名、版本或外层 SHA-256 不能通过内部资源校验。不要把用户测试存档打进发行资源。
+
+需要修改宿主时，项目使用 JDK 17 或兼容版本、Android SDK 36、Build Tools 35.0.0、NDK r26d，并要求相应原生构建依赖。以 Gradle 配置和 tools/ 下构建脚本为准：
+
+~~~sh
+./gradlew :app:testReleaseUnitTest :app:assembleRelease :app:lintRelease
+~~~
+
+release 默认未签名，输出 app/build/outputs/apk/release/app-release-unsigned.apk。正式发行用自己的固定签名密钥，密钥不要提交仓库。相同包名更新必须使用与旧版兼容的签名；先保存用户数据，不要通过卸载规避签名冲突。
+
+Minecraft 的各驱动路径、性能指标和可复现测试命令见 [GPU 性能排查手册](GPU_PERFORMANCE.md)。
+
+## 13. 常见问题
+
+| 现象 | 检查与处理 |
+|---|---|
+| ape is not defined | 通过商店安装后运行，不能直接打开源 HTML |
+| 资源 404 / fetch 失败 | 将脚本内联，通过 ape.resources 读取资源并交给引擎，确认离线依赖完整 |
+| Wasm 无法启动 | 核对 Blob、imports、内存、wasmBinary / 虚拟文件系统和浏览器能力，避免依赖 fetch |
+| 配置关闭后丢失 | 使用 ape.save 全量保存，检查 65536 字符限制和同步时机 |
+| Invalid APE | 检查完整包、APE2 字节长度、块名、PNG 图标，排除只下载首卷或下载成网页 |
+| duplicate ID | 移走该 ID 的旧包、旧分卷或旧外链，再生成索引 |
+| 商店看不到新应用 | 检查索引、分类和线上分支是否发布，刷新商店并排除缓存 |
+| 本地安装看不到文件 | 确认已授权目录、文件在 Download、后缀恰好为 .ape |
+| Linux 找不到入口 | entry 相对 linux/，检查文件存在、LF 换行、shebang 与 ARM64 架构 |
+| Linux 缺少动态库 | readelf 检查 NEEDED，随包提供兼容的 glibc 库并配置搜索目录 |
+| 原生游戏包不匹配 | 核对 APK 的内部 ZIP pin 与 APE 配套版本，改外层文件名无效 |
+| GPU 黑屏或低帧率 | 保存完整诊断，按性能手册区分渲染、回读、传输和显示，逐个后端复测 |

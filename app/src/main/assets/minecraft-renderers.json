@@ -1,0 +1,74 @@
+{
+  "common": {
+    "EGL_PLATFORM": "surfaceless",
+    "MESA_SHADER_CACHE_DIR": "${CACHE}/mesa",
+    "MESA_SHADER_CACHE_MAX_SIZE": "256M",
+    "LP_NUM_THREADS": "4",
+    "ALSOFT_DRIVERS": "null",
+    "XDG_RUNTIME_DIR": "${CACHE}"
+  },
+  "modes": {
+    "software": {
+      "GALLIUM_DRIVER": "llvmpipe",
+      "LIBGL_ALWAYS_SOFTWARE": "1",
+      "LIBGL_DRIVERS_PATH": "${GRAPHICS}/lib",
+      "__EGL_VENDOR_LIBRARY_FILENAMES": "${GRAPHICS}/egl.json"
+    },
+    "android": {
+      "MESA_GL_VERSION_OVERRIDE": "3.3",
+      "MESA_GLSL_VERSION_OVERRIDE": "330",
+      "LIBGL_DRIVERS_PATH": "${GRAPHICS}/mesa/lib/dri",
+      "__EGL_VENDOR_LIBRARY_FILENAMES": "${GRAPHICS}/mesa/egl.json",
+      "GBM_BACKENDS_PATH": "${GRAPHICS}/mesa/lib/gbm",
+      "VK_ICD_FILENAMES": "${GRAPHICS}/mesa/freedreno_icd.aarch64.json",
+      "VK_DRIVER_FILES": "${GRAPHICS}/mesa/freedreno_icd.aarch64.json",
+      "TU_DEBUG": "noconform",
+      "MESA_LOADER_DRIVER_OVERRIDE": "kgsl",
+      "DRIRC_CONFIGDIR": "${GRAPHICS}/mesa/drirc.d"
+    },
+    "zink": {
+      "LIBGL_DRIVERS_PATH": "${GRAPHICS}/mesa/lib/dri",
+      "__EGL_VENDOR_LIBRARY_FILENAMES": "${GRAPHICS}/mesa/egl.json",
+      "GBM_BACKENDS_PATH": "${GRAPHICS}/mesa/lib/gbm",
+      "VK_ICD_FILENAMES": "${GRAPHICS}/mesa/freedreno_icd.aarch64.json",
+      "VK_DRIVER_FILES": "${GRAPHICS}/mesa/freedreno_icd.aarch64.json",
+      "TU_DEBUG": "noconform",
+      "MESA_LOADER_DRIVER_OVERRIDE": "zink",
+      "GALLIUM_DRIVER": "zink",
+      "DRIRC_CONFIGDIR": "${GRAPHICS}/mesa/drirc.d"
+    },
+    "android-compat": {
+      "LIBGL_DRIVERS_PATH": "${GRAPHICS}/mesa/lib/dri",
+      "__EGL_VENDOR_LIBRARY_FILENAMES": "${GRAPHICS}/mesa/egl.json",
+      "GBM_BACKENDS_PATH": "${GRAPHICS}/mesa/lib/gbm",
+      "VK_ICD_FILENAMES": "${GRAPHICS}/mesa/freedreno_icd.aarch64.json",
+      "VK_DRIVER_FILES": "${GRAPHICS}/mesa/freedreno_icd.aarch64.json",
+      "TU_DEBUG": "noconform",
+      "MESA_LOADER_DRIVER_OVERRIDE": "kgsl",
+      "MESA_GL_VERSION_OVERRIDE": "3.3",
+      "MESA_GLSL_VERSION_OVERRIDE": "330",
+      "DRIRC_CONFIGDIR": "${GRAPHICS}/mesa/drirc.d"
+    },
+    "gles-system": {
+      "LIBGL_DRIVERS_PATH": "${GRAPHICS}/lib",
+      "__EGL_VENDOR_LIBRARY_FILENAMES": "${GRAPHICS}/egl.json",
+      "GALLIUM_DRIVER": "virpipe",
+      "MESA_GL_VERSION_OVERRIDE": "3.3",
+      "MESA_GLSL_VERSION_OVERRIDE": "330"
+    },
+    "zink-system": {
+      "MESA_GL_VERSION_OVERRIDE": "3.3",
+      "MESA_GLSL_VERSION_OVERRIDE": "330",
+      "LIBGL_DRIVERS_PATH": "${GRAPHICS}/lib",
+      "__EGL_VENDOR_LIBRARY_FILENAMES": "${GRAPHICS}/egl.json",
+      "GALLIUM_DRIVER": "virpipe"
+    },
+    "zink-custom": {
+      "MESA_GL_VERSION_OVERRIDE": "3.3",
+      "MESA_GLSL_VERSION_OVERRIDE": "330",
+      "LIBGL_DRIVERS_PATH": "${GRAPHICS}/lib",
+      "__EGL_VENDOR_LIBRARY_FILENAMES": "${GRAPHICS}/egl.json",
+      "GALLIUM_DRIVER": "virpipe"
+    }
+  }
+}

@@ -15,6 +15,21 @@
 #ifdef __ANDROID__
 #include <jni.h>
 #include <android/native_window_jni.h>
+#include <stdatomic.h>
+JNIEXPORT jboolean JNICALL Java_com_winoid_desktop_MinecraftSharedFrames_acquire(JNIEnv *env,jclass cls,jobject memory,jint slot) {
+    (void)cls;
+    void *base=(*env)->GetDirectBufferAddress(env,memory);
+    if(!base||slot<0||slot>=3||(*env)->GetDirectBufferCapacity(env,memory)<4096) return JNI_FALSE;
+    _Atomic uint32_t *state=(_Atomic uint32_t *)((char *)base+slot*64);
+    uint32_t expected=2;
+    return atomic_compare_exchange_strong_explicit(state,&expected,3,memory_order_acquire,memory_order_relaxed)?JNI_TRUE:JNI_FALSE;
+}
+JNIEXPORT void JNICALL Java_com_winoid_desktop_MinecraftSharedFrames_release(JNIEnv *env,jclass cls,jobject memory,jint slot) {
+    (void)cls;
+    void *base=(*env)->GetDirectBufferAddress(env,memory);
+    if(!base||slot<0||slot>=3||(*env)->GetDirectBufferCapacity(env,memory)<4096)return;
+    atomic_store_explicit((_Atomic uint32_t *)((char *)base+slot*64),0,memory_order_release);
+}
 #endif
 #include "opcodes.h"
 static _Thread_local jmp_buf *failure;

@@ -1,0 +1,132 @@
+diff --git a/src/virglrenderer.c b/src/virglrenderer.c
+index 429d013..7cc1149 100644
+--- a/src/virglrenderer.c
++++ b/src/virglrenderer.c
+@@ -642,13 +642,14 @@ int virgl_renderer_init(void *cookie, int flags, struct virgl_renderer_callbacks
+ 
+    if (!state.winsys_initialized && !(flags & VIRGL_RENDERER_NO_VIRGL) &&
+        (flags & (VIRGL_RENDERER_USE_EGL | VIRGL_RENDERER_USE_GLX))) {
+-#if HAVE_EGL_GBM_H == 1
+       int drm_fd = -1;
++#if HAVE_EGL_GBM_H == 1
+ 
+       if (flags & VIRGL_RENDERER_USE_EGL) {
+          if (cbs->version >= 2 && cbs->get_drm_fd)
+             drm_fd = cbs->get_drm_fd(cookie);
+       }
++#endif
+ 
+       ret = vrend_winsys_init(flags, drm_fd);
+       if (ret) {
+@@ -656,7 +657,6 @@ int virgl_renderer_init(void *cookie, int flags, struct virgl_renderer_callbacks
+             close(drm_fd);
+          goto fail;
+       }
+-#endif
+       state.winsys_initialized = true;
+    }
+ 
+diff --git a/vtest/meson.build b/vtest/meson.build
+index 957c406..44421ae 100644
+--- a/vtest/meson.build
++++ b/vtest/meson.build
+@@ -24,7 +24,7 @@
+ virgl_test_server_sources = [
+    'util.c',
+    'util.h',
+-   'vtest_shm.c',
++   'vtest_shm.c', 'egl-context.c',
+    'vtest_shm.h',
+    'vtest_server.c',
+    'vtest_renderer.c',
+@@ -36,7 +36,7 @@ virgl_test_server_sources = [
+ virgl_test_server = executable(
+    'virgl_test_server',
+    virgl_test_server_sources,
+-   dependencies : [libvirglrenderer_dep, gallium_dep],
++   dependencies : [libvirglrenderer_dep, gallium_dep, epoxy_dep],
+    install : true,
+    c_args : [ '-D_EXPORT_MAIN=1' ]
+ )
+@@ -44,7 +44,7 @@ virgl_test_server = executable(
+ virgl_test_server_shared = shared_library(
+    'virgl_test_server',
+    virgl_test_server_sources,
+-   dependencies : [libvirglrenderer_dep, gallium_dep],
++   dependencies : [libvirglrenderer_dep, gallium_dep, epoxy_dep],
+    c_args : [ '-D_EXPORT_MAIN=0' ]
+ )
+ 
+@@ -53,7 +53,7 @@ if with_fuzzer
+           'Fuzzer enabled but compiler does not support "-fsanitize=fuzzer"')
+ 
+    vtest_obj = virgl_test_server.extract_objects(['util.c',
+-                                                  'vtest_shm.c',
++                                                  'vtest_shm.c', 'egl-context.c',
+                                                   'vtest_renderer.c'
+                                                  ])
+ 
+diff --git a/vtest/vtest_renderer.c b/vtest/vtest_renderer.c
+index 9d27ec5..f8d9151 100644
+--- a/vtest/vtest_renderer.c
++++ b/vtest/vtest_renderer.c
+@@ -46,6 +46,7 @@
+ 
+ #include "vtest.h"
+ #include "vtest_shm.h"
++#include "egl-context.h"
+ #include "vtest_protocol.h"
+ 
+ #include "util.h"
+@@ -451,12 +452,23 @@ int vtest_init_renderer(bool multi_clients,
+ 
+    ctx_flags |= VIRGL_RENDERER_THREAD_SYNC |
+                 VIRGL_RENDERER_USE_EXTERNAL_BLOB;
++   if (getenv("WINOID_GPU_PBUFFER")) {
++      if (winoid_egl_init() < 0) return -1;
++      renderer_cbs.create_gl_context = winoid_egl_create;
++      renderer_cbs.destroy_gl_context = winoid_egl_destroy;
++      renderer_cbs.make_current = winoid_egl_current;
++      ctx_flags &= ~(VIRGL_RENDERER_USE_EGL | VIRGL_RENDERER_USE_GLX);
++      const char *thread_sync = getenv("WINOID_GPU_THREAD_SYNC");
++      if (thread_sync && !strcmp(thread_sync, "0")) ctx_flags &= ~VIRGL_RENDERER_THREAD_SYNC;
++   }
+    ret = virgl_renderer_init(&renderer, ctx_flags, &renderer_cbs);
+    if (ret) {
+       fprintf(stderr, "failed to initialise renderer.\n");
+       return -1;
+    }
+ 
++   fprintf(stderr, "WINOID_GPU_STAGE=virgl_protocol_ready\n");
++   fprintf(stderr, "WINOID_GPU_FENCE_SYNC=%s\n", virgl_renderer_get_poll_fd() >= 0 ? "threaded-eventfd" : "inline-poll");
+    renderer.multi_clients = multi_clients;
+    renderer.ctx_flags = ctx_flags;
+ 
+@@ -507,6 +516,7 @@ void vtest_cleanup_renderer(void)
+    }
+ 
+    virgl_renderer_cleanup(&renderer);
++   if (getenv("WINOID_GPU_PBUFFER")) winoid_egl_cleanup();
+ }
+ 
+ static struct vtest_context *vtest_new_context(struct vtest_input *input,
+diff --git a/vtest/vtest_server.c b/vtest/vtest_server.c
+index e1a04f7..8eff3c0 100644
+--- a/vtest/vtest_server.c
++++ b/vtest/vtest_server.c
+@@ -137,6 +137,7 @@ int vtest_main(int argc, char **argv)
+ while (__AFL_LOOP(1000)) {
+ #endif
+ 
++   setbuf(stdout,NULL); setbuf(stderr,NULL);
+    vtest_server_getenv();
+    vtest_server_parse_args(argc, argv);
+ 
+@@ -160,6 +161,7 @@ while (__AFL_LOOP(1000)) {
+    }
+ }
+ #endif
++   return 0;
+ }
+ 
+ #define OPT_NO_FORK 'f'

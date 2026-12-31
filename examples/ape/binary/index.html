@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>APE2 二进制资源示例</title>
+<style>body{font:16px system-ui;padding:20px;overflow-wrap:anywhere}pre{white-space:pre-wrap}</style>
+<h1>APE2 二进制资源</h1>
+<pre id="result" role="status">正在读取…</pre>
+<script>
+(async () => {
+  const result = document.getElementById('result');
+  try {
+    const block = ape.resources['assets/message.bin'];
+    if (!(block instanceof Blob)) throw Error('请打包为 APE 并在 Winoid 中安装后运行。');
+    result.textContent = block.size + ' bytes · ' + await block.text();
+  } catch (error) {
+    result.textContent = error.message;
+  }
+})();
+</script>
+</html>

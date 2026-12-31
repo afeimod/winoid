@@ -474,8 +474,9 @@
   function requestNative(type,fields={}){
     if(!XP.nativeAvailable)return Promise.reject(Object.assign(new Error(t('此功能需要 Android 应用。','This feature requires the Android app.')),{code:'unsupported'}));
     const requestId=`${type}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const timeoutMs=['apeMinecraft','apePvz','apeLinux'].includes(type)&&fields.action==='start'?600000:120000;
     return new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>{nativeRequests.delete(requestId);reject(Object.assign(new Error(t('Android 操作超时。','Android action timed out.')),{code:'timeout'}));},120000);
+      const timer=setTimeout(()=>{nativeRequests.delete(requestId);reject(Object.assign(new Error(t('Android 操作超时。','Android action timed out.')),{code:'timeout'}));},timeoutMs);
       nativeRequests.set(requestId,{resolve,reject,timer});
       if(!nativeMessage({...fields,type,requestId})){clearTimeout(timer);nativeRequests.delete(requestId);reject(Object.assign(new Error(t('无法联系 Android 系统。','Could not reach Android.')),{code:'bridge_unavailable'}));}
     });
@@ -586,7 +587,7 @@
   document.addEventListener('pointermove',event=>{if(event.isTrusted&&event.pointerType==='mouse'&&window.XP){XP.overlayCursorActive=false;if(getSetting('inputMode','direct')!=='trackpad')$('#virtual-cursor').hidden=true;}if(event.pointerType!=='touch')updateCursor(event.target);});
   document.addEventListener('pointerdown',event=>{if(event.button===0)queueMicrotask(()=>updateCursor(event.target));});
   for(const type of ['pointerup','pointercancel'])document.addEventListener(type,event=>queueMicrotask(()=>updateCursor(document.elementFromPoint(event.clientX,event.clientY))));
-  for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])screen.addEventListener(type,event=>{if(event.pointerType==='touch'&&getSetting('inputMode','direct')==='trackpad'&&!event.target.closest?.('.pvz-screen')){event.stopImmediatePropagation();event.preventDefault();}},{capture:true,passive:false});
+  for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])screen.addEventListener(type,event=>{if(event.pointerType==='touch'&&getSetting('inputMode','direct')==='trackpad'&&!event.target.closest?.('.pvz-screen,.mc-screen')){event.stopImmediatePropagation();event.preventDefault();}},{capture:true,passive:false});
   function renderCursor(){const img=$('#virtual-cursor');img.style.left=cursor.x+'px';img.style.top=cursor.y+'px';updateCursor(pointerTarget());}
   function pointerTarget(){return document.elementFromPoint(cursor.x*desktopScale,cursor.y*desktopScale);}
   function mouseRoute(target,button=0){if(isGameTouchTarget(target))return 'dom';if(drag?.menuSizing||target?.closest('.resize-handle')||target?.matches('.xp-window:not(.maximized)')&&target.querySelector('.resize-handle'))return 'dom';return target?.closest('.xp-native-viewport')?'viewport':XP.deviceInfo?.trustedPointer&&button===0&&!target?.closest('.app-ie-viewport')?'native':'dom';}
@@ -655,7 +656,7 @@
   // retains normal clicking, dragging and editing without a long-press menu.
   let directTouch=null,directClickSuppression=null;
   // Pinball needs simultaneous held controls; its play surface owns those contacts.
-  const isGameTouchTarget=target=>!!target?.closest?.('.pinball-board,.pinball-controls,.pvz-screen');
+  const isGameTouchTarget=target=>!!target?.closest?.('.pinball-board,.pinball-controls,.pvz-screen,.mc-screen');
   function resetDirectTouch(){directTouch=null;directClickSuppression=null;}
   screen.addEventListener('pointerdown',event=>{
     const gameContact=isGameTouchTarget(event.target)&&(!directTouch||directTouch.game);

@@ -1,0 +1,8 @@
+{
+  "id": "demo.binary",
+  "name": "APE2 二进制资源示例",
+  "version": "1.0.0",
+  "category": "tools",
+  "description": "离线读取 APE2 数据块，展示 Blob 与文本资源的区别。",
+  "blocks": ["assets/message.bin"]
+}

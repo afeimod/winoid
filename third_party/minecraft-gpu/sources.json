@@ -1,0 +1,14 @@
+{
+  "libepoxy": {
+    "commit": "d1f952c4565c389d82fd1657153e84e050f35b27",
+    "sha256": "74b8e0ef96fa9e52c44859fadcdde72fcd2af0e2b8ef8b6ba75a76c48bebf70f"
+  },
+  "virglrenderer": {
+    "commit": "7969c18b074916423b41d39636c1e35c038d6cd6",
+    "sha256": "36e5459842de9060d0235d3853bcc9ae013435b11b89ad471948cfeb3643c90f"
+  },
+  "pkgconf": {
+    "commit": "3762475a0f997d09e8d9a35c5ba867a768483516",
+    "sha256": "e295046250305af91a4e7cdda142891ce24621bec9dbfd05471289b75ffe3b9b"
+  }
+}

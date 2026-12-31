@@ -12,10 +12,13 @@ captures/
 node_modules/
 test-results/
 playwright-report/
+__pycache__/
 
 # Local Android packages and their signature sidecars
 /artifacts/*.apk
 /artifacts/*.apk.idsig
+/artifacts/0.7.11/
+/artifacts/0.7.*/
 
 # Signing material must remain outside version control
 *.jks
@@ -27,3 +30,10 @@ keystore.properties
 
 # Supplied Linux game input, packed separately into APE2
 /pvz/
+/minecraft/
+/examples/ape/linux-probe/linux/bin/
+/examples/ape/linux-probe/*.ape
+/examples/ape/binary/*.ape
+/examples/ape/counter/*.ape
+/examples/ape/linux-hello/*.ape
+/artifacts/APE-Developer-Kit-*.zip

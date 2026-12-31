@@ -1,0 +1,43 @@
+--- a/src/dispatch_common.c
++++ b/src/dispatch_common.c
+@@ -698,6 +698,20 @@
+ void *
+ epoxy_gl_dlsym(const char *name)
+ {
++    /* A separate Bionic process may own an OSMesa/Zink context. Never mix
++     * its GL dispatch with Android's system EGL/GLES dispatch tables. */
++    const char *library = getenv("WINOID_GL_LIBRARY");
++    if (library && library[0]) {
++        static void *osmesa;
++        get_dlopen_handle(&osmesa, library, true, true);
++        void *symbol = dlsym(osmesa, name);
++        if (!symbol) {
++            typedef void *(*getproc)(const char *);
++            getproc resolve = (getproc)do_dlsym(&osmesa, "OSMesaGetProcAddress", true);
++            symbol = resolve(name);
++        }
++        return symbol;
++    }
+     epoxy_load_gl();
+ 
+     return do_dlsym(&api.gl_handle, name, true);
+@@ -810,6 +824,9 @@
+ void *
+ epoxy_get_bootstrap_proc_address(const char *name)
+ {
++    if (getenv("WINOID_GL_LIBRARY"))
++        return epoxy_gl_dlsym(name);
++
+     /* If we already have a library that links to libglapi loaded,
+      * use that.
+      */
+@@ -851,6 +868,9 @@
+ void *
+ epoxy_get_proc_address(const char *name)
+ {
++    if (getenv("WINOID_GL_LIBRARY"))
++        return epoxy_gl_dlsym(name);
++
+ #if PLATFORM_HAS_EGL
+     GLenum egl_api = EGL_NONE;
+ 

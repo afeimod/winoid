@@ -1,0 +1,71 @@
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -2857,9 +2857,20 @@
+     * Zink's existing static path retains formats, divisors and GL semantics.
+     */
+    const char *winoid_loader = getenv("WINOID_CUSTOM_DRIVER_LOADER");
+-   if (zink_driverid(screen) == VK_DRIVER_ID_QUALCOMM_PROPRIETARY &&
+-       winoid_loader && !strcmp(winoid_loader, "wrapper")) {
++   const bool winoid_static_pipeline =
++      zink_driverid(screen) == VK_DRIVER_ID_QUALCOMM_PROPRIETARY &&
++      winoid_loader && !strcmp(winoid_loader, "wrapper");
++   if (winoid_static_pipeline) {
++      /* Static vertex formats alone still leave stride and EDS1/2 state in
++       * the vendor compiler's dynamic path. Select the existing full-state
++       * pipeline keys before creating contexts or populating any caches.
++       * The dependency checks below also disable EDS2/3, CWE and GPL.
++       */
++      screen->info.have_EXT_extended_dynamic_state = false;
++      screen->info.have_EXT_shader_object = false;
++      screen->info.have_EXT_attachment_feedback_loop_dynamic_state = false;
+       screen->info.have_EXT_vertex_input_dynamic_state = false;
++      fprintf(stderr, "WINOID_GPU_ZINK_PIPELINE=static reason=wrapper-qualcomm-compat\n");
+       fprintf(stderr, "WINOID_GPU_ZINK_VERTEX_INPUT=static reason=wrapper-qualcomm-compat\n");
+    }
+ 
+@@ -2904,6 +2915,11 @@
+             screen->info.dynamic_state3_feats.extendedDynamicState3LogicOpEnable &&
+             screen->info.dynamic_state2_feats.extendedDynamicState2LogicOp)
+       screen->have_full_ds3 = true;
++   /* The supported feature bits remain populated even when EDS is unused.
++    * Output keys must include blending/sample state on the static path too.
++    */
++   if (winoid_static_pipeline)
++      screen->have_full_ds3 = false;
+    if (screen->info.have_EXT_graphics_pipeline_library)
+       screen->info.have_EXT_graphics_pipeline_library = screen->info.have_EXT_extended_dynamic_state &&
+                                                         screen->info.have_EXT_extended_dynamic_state2 &&
+--- a/src/gallium/drivers/zink/zink_pipeline.c
++++ b/src/gallium/drivers/zink/zink_pipeline.c
+@@ -439,6 +439,17 @@
+                  state->render_pass != NULL, (unsigned)ms_state.rasterizationSamples);
+          for (unsigned i = 0; i < state_count; i++)
+             fprintf(stderr, "WINOID_GPU_PIPELINE_DYNAMIC=%s\n", vk_DynamicState_to_str(dynamicStateEnables[i]));
++         if (needs_vi) {
++            for (unsigned i = 0; i < vertex_input_state.vertexBindingDescriptionCount; i++) {
++               const VkVertexInputBindingDescription *b = &vertex_input_state.pVertexBindingDescriptions[i];
++               fprintf(stderr, "WINOID_GPU_PIPELINE_BINDING=binding:%u stride:%u rate:%u\n",
++                       b->binding, b->stride, b->inputRate);
++            }
++         }
++         fprintf(stderr, "WINOID_GPU_PIPELINE_RASTER=topology:%u restart:%u discard:%u cull:0x%x front:%u polygon:%u viewports:%u\n",
++                 primitive_state.topology, primitive_state.primitiveRestartEnable,
++                 rast_state.rasterizerDiscardEnable, rast_state.cullMode, rast_state.frontFace,
++                 rast_state.polygonMode, viewport_state.viewportCount);
+          for (unsigned i = 0; i < state->element_state->num_attribs; i++) {
+             const VkVertexInputAttributeDescription *a = &state->element_state->attribs[i];
+             fprintf(stderr, "WINOID_GPU_PIPELINE_ATTRIBUTE=location:%u binding:%u format:%s offset:%u\n",
+--- a/src/gallium/drivers/zink/zink_program_state.hpp
++++ b/src/gallium/drivers/zink/zink_program_state.hpp
+@@ -106,7 +106,10 @@
+    bool uses_dynamic_stride = state->uses_dynamic_stride;
+ 
+    VkPrimitiveTopology vkmode = zink_primitive_topology(mode);
+-   const unsigned idx = screen->info.dynamic_state3_props.dynamicPrimitiveTopologyUnrestricted ?
++   /* The property permits sharing only when topology is actually dynamic.
++    * Static pipelines must retain their exact topology in the cache key.
++    */
++   const unsigned idx = DYNAMIC_STATE >= ZINK_DYNAMIC_STATE && screen->info.dynamic_state3_props.dynamicPrimitiveTopologyUnrestricted ?
+                         0 :
+                         get_pipeline_idx<DYNAMIC_STATE >= ZINK_DYNAMIC_STATE>(mode, vkmode);
+    assert(idx <= ARRAY_SIZE(prog->pipelines[0]));

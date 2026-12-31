@@ -1,0 +1,7 @@
+{
+  "name": "Vulkan Wrapper",
+  "archive": "wrapper-v2.tzst",
+  "archiveSha256": "68bfa91d88d374b67a7dbc2079afbf243f42f1c7d5dffd0c84a7a276c94f4526",
+  "librarySha256": "06d4b9457d633b5f9eb1e10c90e14ddbe9bf727cc3f24a42e1ac4d1a3726f99b",
+  "source": "User-provided wrapper-v2.tzst; unchanged archive"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "winoid.linux-probe",
+  "name": "Linux ARM64 自检",
+  "version": "1.0.0",
+  "description": "通用 Linux 启动器示例：检查 Ubuntu、包管理器、共享 GPU、OpenGL 3.3 上下文和像素回读。Wine 与 FEX 另行安装。",
+  "category": "tools",
+  "launcher": {
+    "type": "linux-arm64",
+    "entry": "start.sh",
+    "args": [],
+    "display": "terminal",
+    "renderer": "android"
+  }
+}

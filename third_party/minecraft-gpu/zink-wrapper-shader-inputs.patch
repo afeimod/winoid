@@ -1,0 +1,188 @@
+--- a/src/gallium/drivers/zink/zink_types.h
++++ b/src/gallium/drivers/zink/zink_types.h
+@@ -1534,6 +1534,7 @@
+       bool needs_zs_shader_swizzle;
+       bool needs_sanitised_layer;
+       bool io_opt;
++      bool merge_shader_inputs;
+    } driver_compiler_workarounds;
+    struct {
+       bool broken_l4a4;
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -2861,6 +2861,8 @@
+       zink_driverid(screen) == VK_DRIVER_ID_QUALCOMM_PROPRIETARY &&
+       winoid_loader && !strcmp(winoid_loader, "wrapper");
+    if (winoid_static_pipeline) {
++      screen->driver_compiler_workarounds.merge_shader_inputs = true;
++      fprintf(stderr, "WINOID_GPU_ZINK_SHADER_INPUTS=vector reason=wrapper-qualcomm-compat\n");
+       /* Static vertex formats alone still leave stride and EDS1/2 state in
+        * the vendor compiler's dynamic path. Select the existing full-state
+        * pipeline keys before creating contexts or populating any caches.
+--- a/src/gallium/drivers/zink/zink_compiler.c
++++ b/src/gallium/drivers/zink/zink_compiler.c
+@@ -2971,9 +2971,100 @@
+    return false;
+ }
+ 
++/* A single vertex attribute can turn into several SPIR-V inputs with the
++ * same Location (e.g. xy and w). Reconstruct one vector before add_derefs
++ * extracts the original channels. Never broaden an inter-stage interface
++ * unless the actual producer exports that exact vector. */
++static bool
++winoid_pixel_input(nir_shader *nir, unsigned slot)
++{
++   nir_intrinsic_instr *bary = NULL;
++   nir_foreach_block(block, nir_shader_get_entrypoint(nir)) {
++      nir_foreach_instr(instr, block) {
++         if (instr->type != nir_instr_type_intrinsic)
++            continue;
++         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
++         bool load = false, input = false, interp = false;
++         if (!filter_io_instr(intr, &load, &input, &interp) || !input)
++            continue;
++         nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
++         if (slot < sem.location || slot >= sem.location + sem.num_slots)
++            continue;
++         if (sem.num_slots != 1 || intr->intrinsic != nir_intrinsic_load_interpolated_input)
++            return false;
++         nir_intrinsic_instr *src = nir_instr_as_intrinsic(intr->src[0].ssa->parent_instr);
++         if (src->intrinsic != nir_intrinsic_load_barycentric_pixel ||
++             (bary && nir_intrinsic_interp_mode(src) != nir_intrinsic_interp_mode(bary)))
++            return false;
++         bary = src;
++      }
++   }
++   return bary != NULL;
++}
++
++static void
++winoid_merge_inputs(nir_shader *nir, nir_shader *producer)
++{
++   if (!nir->info.io_lowered)
++      return;
++   u_foreach_bit64(slot, nir->info.inputs_read) {
++      if (slot < (producer ? VARYING_SLOT_VAR0 : VERT_ATTRIB_GENERIC0))
++         continue;
++      nir_variable *first = NULL;
++      unsigned mask = 0;
++      bool compatible = true;
++      nir_foreach_shader_in_variable(var, nir) {
++         if (var->data.location != slot)
++            continue;
++         if (!glsl_type_is_vector_or_scalar(var->type) || glsl_get_bit_size(var->type) != 32 ||
++             (first && (glsl_get_base_type(first->type) != glsl_get_base_type(var->type) ||
++                        first->data.precision != var->data.precision ||
++                        first->data.driver_location != var->data.driver_location))) {
++            compatible = false;
++            break;
++         }
++         unsigned bits = BITFIELD_RANGE(var->data.location_frac, glsl_get_vector_elements(var->type));
++         if (mask & bits) {
++            compatible = false;
++            break;
++         }
++         mask |= bits;
++         if (!first)
++            first = var;
++      }
++      if (!compatible || !first || mask > 0xf || mask == BITFIELD_MASK(glsl_get_vector_elements(first->type)))
++         continue;
++      const struct glsl_type *type = glsl_vector_type(glsl_get_base_type(first->type), util_last_bit(mask));
++      if (producer) {
++         nir_variable *out = nir_find_variable_with_location(producer, nir_var_shader_out, slot);
++         if (!out || out->data.location_frac || out->type != type || !winoid_pixel_input(nir, slot))
++            continue;
++      }
++      /* At this point loads still reference a slot and channel. Leave
++       * variables with explicit dereferences alone. */
++      nir_foreach_shader_in_variable(var, nir) {
++         if (var->data.location == slot && find_var_deref(nir, var)) {
++            compatible = false;
++            break;
++         }
++      }
++      if (!compatible)
++         continue;
++      first->type = type;
++      first->data.location_frac = 0;
++      nir_foreach_shader_in_variable_safe(var, nir) {
++         if (var != first && var->data.location == slot)
++            exec_node_remove(&var->node);
++      }
++   }
++}
++
+ void
+ zink_compiler_assign_io(struct zink_screen *screen, nir_shader *producer, nir_shader *consumer)
+ {
++   if (screen->driver_compiler_workarounds.merge_shader_inputs &&
++       producer->info.stage == MESA_SHADER_VERTEX && consumer->info.stage == MESA_SHADER_FRAGMENT)
++      winoid_merge_inputs(consumer, producer);
+    uint64_t slot_track[4] = {0};
+    uint64_t patch_slot_track[4] = {0};
+    unsigned char slot_map[VARYING_SLOT_MAX];
+@@ -6312,6 +6403,8 @@
+    NIR_PASS_V(nir, trivial_revectorize);
+    if (nir->info.io_lowered) {
+       rework_io_vars(nir, nir_var_shader_in, zs);
++      if (screen->driver_compiler_workarounds.merge_shader_inputs && nir->info.stage == MESA_SHADER_VERTEX)
++         winoid_merge_inputs(nir, NULL);
+       rework_io_vars(nir, nir_var_shader_out, zs);
+       nir_sort_variables_by_location(nir, nir_var_shader_in);
+       nir_sort_variables_by_location(nir, nir_var_shader_out);
+--- a/src/gallium/drivers/zink/zink_pipeline.c
++++ b/src/gallium/drivers/zink/zink_pipeline.c
+@@ -35,6 +35,41 @@
+ 
+ #include "util/u_debug.h"
+ #include "util/u_prim.h"
++
++/* Only inspect the modules of a rejected pipeline. Keep shader code and
++ * application data out of the copied log. */
++static void
++winoid_log_spirv(unsigned stage, const struct spirv_shader *spv)
++{
++   if (!spv || spv->num_words < 5)
++      return;
++   unsigned components = 0, inputs = 0, flat = 0, loops = 0, gradients = 0;
++   for (size_t i = 5; i < spv->num_words;) {
++      const uint32_t *op = &spv->words[i];
++      unsigned size = op[0] >> SpvWordCountShift;
++      if (!size || size > spv->num_words - i)
++         break;
++      switch (op[0] & SpvOpCodeMask) {
++      case SpvOpDecorate:
++         components += size >= 4 && op[2] == SpvDecorationComponent;
++         flat += size >= 3 && op[2] == SpvDecorationFlat;
++         break;
++      case SpvOpVariable:
++         inputs += size >= 4 && op[3] == SpvStorageClassInput;
++         break;
++      case SpvOpLoopMerge:
++         loops++;
++         break;
++      case SpvOpImageSampleExplicitLod:
++         gradients += size >= 6 && (op[5] & SpvImageOperandsGradMask);
++         break;
++      }
++      i += size;
++   }
++   fprintf(stderr, "WINOID_GPU_PIPELINE_SPIRV=stage:%s version:0x%x words:%zu inputs:%u component_decorations:%u flat:%u loops:%u gradients:%u\n",
++           _mesa_shader_stage_to_string(stage), spv->words[1], spv->num_words,
++           inputs, components, flat, loops, gradients);
++}
+ 
+ VkPipeline
+ zink_create_gfx_pipeline(struct zink_screen *screen,
+@@ -431,6 +466,10 @@
+       if (result != VK_SUCCESS) {
+          mesa_loge("ZINK: vkCreateGraphicsPipelines failed (%s) topology=%u stages=%u flags=0x%x dynamic_states=%u",
+                    vk_Result_to_str(result), primitive_topology, num_stages, pci.flags, state_count);
++         if (screen->driver_compiler_workarounds.merge_shader_inputs) {
++            u_foreach_bit(stage, prog->stages_present)
++               winoid_log_spirv(stage, objs[stage].spirv);
++         }
+          /* Keep the failed request in the copied diagnostic, even when the
+           * isolated GPU process aborts before the next frame is delivered. */
+          fprintf(stderr, "WINOID_GPU_PIPELINE_STATE=vertex_input:%s bindings:%u attributes:%u stride_dynamic:%u renderpass:%u samples:%u\n",

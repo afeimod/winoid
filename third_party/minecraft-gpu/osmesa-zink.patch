@@ -1,0 +1,130 @@
+--- a/meson.build
++++ b/meson.build
+@@ -2004,7 +2004,7 @@
+ endif
+ 
+ if with_osmesa
+-  if not with_gallium_swrast
++  if not with_gallium_swrast and not with_gallium_zink
+     error('OSMesa gallium requires gallium softpipe or llvmpipe.')
+   endif
+   if host_machine.system() == 'windows'
+--- a/src/gallium/targets/osmesa/meson.build
++++ b/src/gallium/targets/osmesa/meson.build
+@@ -23,7 +23,7 @@
+ )
+ 
+ libosmesa = shared_library(
+-  osmesa_lib_name,
++  'winoid_zink',
+   'osmesa_target.c',
+   gnu_symbol_visibility : 'hidden',
+   link_args : [ld_args_gc_sections, osmesa_link_args],
+@@ -38,11 +38,10 @@
+     libmesa, libgallium, libws_null, osmesa_link_with,
+   ],
+   dependencies : [
+-    dep_ws2_32, dep_thread, dep_clock, dep_unwind, driver_swrast, idep_mesautil,
++    dep_ws2_32, dep_thread, dep_clock, dep_unwind, driver_zink, idep_mesautil, idep_xmlconfig,
++    host_machine.system() == 'android' ? cc.find_library('log') : null_dep,
+   ],
+   name_prefix : host_machine.system() == 'windows' ? '' : [],  # otherwise mingw will create libosmesa.dll
+-  soversion : host_machine.system() == 'windows' ? '' : '8',
+-  version : '8.0.0',
+   darwin_versions : '9.0.0',
+   install : true,
+ )
+--- a/src/gallium/targets/osmesa/osmesa_target.c
++++ b/src/gallium/targets/osmesa/osmesa_target.c
+@@ -21,6 +21,8 @@
+  */
+ 
+ 
++#include <stdint.h>
++#include "zink/zink_public.h"
+ #include "target-helpers/inline_sw_helper.h"
+ #include "target-helpers/inline_debug_helper.h"
+ 
+--- a/src/util/perf/cpu_trace.h
++++ b/src/util/perf/cpu_trace.h
+@@ -58,7 +58,7 @@
+  *
+  *   https://github.com/android/ndk/issues/1178
+  */
+-#elif DETECT_OS_ANDROID && !defined(__cplusplus)
++#elif DETECT_OS_ANDROID && !defined(__cplusplus) && defined(WINOID_PLATFORM_ATRACE)
+ 
+ #include <cutils/trace.h>
+ 
+--- a/src/util/os_misc.c
++++ b/src/util/os_misc.c
+@@ -55,8 +55,9 @@
+ #if DETECT_OS_ANDROID
+ #  define LOG_TAG "MESA"
+ #  include <unistd.h>
+-#  include <log/log.h>
+-#  include <cutils/properties.h>
++#  include <android/log.h>
++#  define LOG_PRI __android_log_print
++#  include <sys/system_properties.h>
+ #elif DETECT_OS_LINUX || DETECT_OS_CYGWIN || DETECT_OS_SOLARIS || DETECT_OS_HURD || DETECT_OS_MANAGARM
+ #  include <unistd.h>
+ #elif DETECT_OS_OPENBSD || DETECT_OS_FREEBSD
+@@ -163,9 +164,9 @@
+ static char *
+ os_get_android_option(const char *name)
+ {
+-   static thread_local char os_android_option_value[PROPERTY_VALUE_MAX];
+-   char key[PROPERTY_KEY_MAX];
+-   char *p = key, *end = key + PROPERTY_KEY_MAX;
++   static thread_local char os_android_option_value[PROP_VALUE_MAX];
++   char key[PROP_NAME_MAX];
++   char *p = key, *end = key + PROP_NAME_MAX;
+    /* add "mesa." prefix if necessary: */
+    if (strstr(name, "MESA_") != name)
+       p += strlcpy(p, "mesa.", end - p);
+@@ -180,12 +181,12 @@
+ 
+    /* prefixes to search sorted by preference */
+    const char *prefices[] = { "debug.", "vendor.", "" };
+-   char full_key[PROPERTY_KEY_MAX];
++   char full_key[PROP_NAME_MAX];
+    int len = 0;
+    for (int i = 0; i < ARRAY_SIZE(prefices); i++) {
+-      strlcpy(full_key, prefices[i], PROPERTY_KEY_MAX);
+-      strlcat(full_key, key, PROPERTY_KEY_MAX);
+-      len = property_get(full_key, os_android_option_value, NULL);
++      strlcpy(full_key, prefices[i], PROP_NAME_MAX);
++      strlcat(full_key, key, PROP_NAME_MAX);
++      len = __system_property_get(full_key, os_android_option_value);
+       if (len > 0)
+          return os_android_option_value;
+    }
+--- a/include/vulkan/vk_android_native_buffer.h
++++ b/include/vulkan/vk_android_native_buffer.h
+@@ -19,7 +19,7 @@
+ 
+ #if defined(__ANDROID__) || defined(ANDROID)
+ 
+-#include <cutils/native_handle.h>
++#include "../android_stub/cutils/native_handle.h"
+ #if ANDROID_API_LEVEL < 28
+ /* buffer_handle_t was defined in the deprecated system/window.h */
+ typedef const native_handle_t *buffer_handle_t;
+--- a/src/gallium/frontends/osmesa/osmesa.c
++++ b/src/gallium/frontends/osmesa/osmesa.c
+@@ -677,7 +677,13 @@
+                          osmesa->depth_stencil_format,
+                          osmesa->accum_format);
+ 
+-   osmesa->st = st_api_create_context(get_st_manager(),
++   struct pipe_frontend_screen *fscreen = get_st_manager();
++   if (!fscreen || !fscreen->screen) {
++      fprintf(stderr, "WINOID_GPU_ERROR=zink_screen_unavailable\n");
++      FREE(osmesa);
++      return NULL;
++   }
++   osmesa->st = st_api_create_context(fscreen,
+                                          &attribs, &st_error, st_shared);
+    if (!osmesa->st) {
+       FREE(osmesa);

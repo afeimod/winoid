@@ -54,13 +54,14 @@
           if(item.shareCode!==undefined && (!item.shareUrl || typeof item.shareCode!=='string' || item.shareCode.length>64))invalid();
         } else if (typeof item.file !== 'string' || !/^(?:[a-z][a-z0-9-]{0,31}\/)?[a-z0-9\u3400-\u9fff][a-z0-9\u3400-\u9fff._-]{0,95}\.ape$/.test(item.file)) invalid();
       } else if (typeof item.html !== 'string' || !item.html.trim()) invalid();
+      if(item.launcher!==undefined){XP.validateLinuxLauncher(item.launcher);if(item.widget===true)invalid();}
     }
     return catalog ? list : value;
   }
 
   // Packages live outside the small virtual-drive/localStorage quota.
   let db;
-  const metadata = ({id,name,version,description,icon,widget}) => ({id,name,version,description,icon,widget});
+  const metadata = ({id,name,version,description,icon,widget,launcher}) => ({id,name,version,description,icon,widget,...(launcher?{launcher}:{})});
   function transaction(action, mode = 'readonly') {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(['packages','saves','catalog'], mode);
@@ -163,6 +164,8 @@
       const settings = XP.getSetting('desktopEntrySettings', {});
       if (remove) {
         if(pkg.id==='winoid.pvz' && XP.nativeAvailable)XP.browserPost('apePvz',{action:'remove'});
+        if(pkg.id==='winoid.minecraft' && XP.nativeAvailable)XP.browserPost('apeMinecraft',{action:'remove'});
+        if(pkg.launcher?.type==='linux-arm64' && XP.nativeAvailable)XP.browserPost('apeLinux',{action:'remove',appId:pkg.id});
         installed.delete(pkg.id);
         delete settings[key(pkg.id)];
         for (const part of ['state','widget']) localStorage.removeItem('winoid.setting.' + partKey(pkg, part));
@@ -182,8 +185,10 @@
       fail(error.name==='QuotaExceededError'?Error(t('可用存储空间不足，安装未完成。','Not enough storage to install.')):error);
     }
   }
-  function matches(pkg, expected) {
-    return ['id','name','version','icon','description'].every(field => pkg[field] === expected[field]);
+  function matches(pkg, expected, strictLauncher=false) {
+    const a=pkg.launcher,b=expected.launcher;
+    const sameLauncher=(!a&&!b)||!!(a&&b&&['type','resource','entry','display','renderer','sha256','size','unpackedSize'].every(field=>a[field]===b[field])&&JSON.stringify(a.args)===JSON.stringify(b.args));
+    return ['id','name','version','icon','description'].every(field => pkg[field] === expected[field]) && (!(strictLauncher||b)||sameLauncher);
   }
   async function readPackage(file) {
     const prefix=new DataView(await file.slice(0,8).arrayBuffer());
@@ -236,6 +241,7 @@
       const info = [pkg.name + '  ' + (old ? old.version + ' → ' : '') + pkg.version, pkg.id, source,
         pkg.id === viewer ? t('将接收你打开的 HTML 文件。','Receives HTML files you open.') : '',
         pkg.widget === true ? t('支持桌面插件。','Supports a desktop widget.') : '',
+        pkg.launcher?.type==='linux-arm64'?t('使用 Linux ARM64 启动器；原生程序可访问 Winoid 的应用文件。','Uses the Linux ARM64 launcher; native programs can access Winoid app files.'):'',
         t('此应用包含脚本，请仅安装可信来源的包。','Contains scripts. Only install packages you trust.')];
       XP.dialog({title:label + ' APE', icon:pkg.icon, message:info.filter(Boolean).join('\n'), width:430, height:264,
         buttons:[{label:t('取消','Cancel')},{label,onClick:() => commit(pkg)}]});
@@ -308,7 +314,7 @@
       let payload, saves;
       try {
         payload = await transaction(tx => tx.objectStore('packages').get(pkg.id));
-        if (!payload || !matches(payload,pkg)) invalid();
+        if (!payload || !matches(payload,pkg,true)) invalid();
         if (pkg.id==='winoid.pal') saves = await transaction(tx => tx.objectStore('saves').get(pkg.id));
       } catch (error) { if (clients.has(frame)) fail(error); return; }
       if (!clients.has(frame)) return;
@@ -377,6 +383,8 @@
     }
     jobs.querySelector('[data-done="'+pkg.id+'"]')?.remove();
     if(pkg.id==='winoid.pvz')return XP.launchPvz(pkg,()=>transaction(tx=>tx.objectStore('packages').get(pkg.id)));
+    if(pkg.id==='winoid.minecraft')return XP.launchMinecraft(pkg,()=>transaction(tx=>tx.objectStore('packages').get(pkg.id)));
+    if(pkg.launcher?.type==='linux-arm64')return XP.launchLinuxApe(pkg,()=>transaction(tx=>tx.objectStore('packages').get(pkg.id)));
     if (pkg.id==='winoid.pal') {
       const toast = document.querySelector('#notification');
       if (toast?.querySelector('strong')?.textContent===title) toast.hidden=true;
@@ -544,9 +552,33 @@
   function shop() {
     const old = XP.getWindow('apeshop');
     if (old) { old.focus(); return old; }
-    const root = E('div','ape-shop'), toolbar = E('div','ape-tools'), list = E('div','ape-list'), status = E('div','app-status');
+    const root = E('div','ape-shop'), sidebar = E('aside','ape-sidebar'), workspace = E('div','ape-workspace');
+    const toolbar = E('header','ape-tools'), scroll = E('main','ape-content'), list = E('div','ape-list'), status = E('div','app-status');
+    const paths = {
+      bag:'M6 7h12l1 13H5L6 7Zm3 0V5a3 3 0 0 1 6 0v2',
+      discover:'m12 3 2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6L12 3Z',
+      library:'M4 4h6v6H4V4Zm10 0h6v6h-6V4ZM4 14h6v6H4v-6Zm10 0h6v6h-6v-6Z',
+      download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+      route:'M5 5h14M5 12h14M5 19h14M8 3v4m8 3v4m-8 3v4',
+      search:'M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15Zm5.5-2 5 5',
+      refresh:'M20 8a8.5 8.5 0 1 0 .1 8M20 3v6h-6',
+      plus:'M12 5v14M5 12h14',
+      link:'m10 14 4-4m-6 6-2 2a4.2 4.2 0 0 1-6-6l4-4a4.2 4.2 0 0 1 6 0m0 8a4.2 4.2 0 0 0 6 0l4-4a4.2 4.2 0 0 0-6-6l-2 2'
+    };
+    function symbol(name) {
+      const node=E('span','ape-symbol');
+      node.setAttribute('aria-hidden','true');
+      node.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';
+      return node;
+    }
+    function decorate(node, name) {
+      const label=E('span','',node.textContent);
+      node.replaceChildren(symbol(name),label);
+      return node;
+    }
     function button(parent, label, action) {
       const node = E('button','xp-button',label);
+      node.type='button';
       node.onclick = action;
       parent.append(node);
       return node;
@@ -554,7 +586,27 @@
     let catalog = [], bundled = [], route = 'local', tab = 'discover', selected = '';
     let generation=0, preference=XP.getSetting('apeRoute','auto');
     if(!Object.hasOwn(routes,preference))preference='auto';
-    let downloads = [], downloadRequest = 0, catalogStatus = '', loadingCatalog = false;
+    let downloads = [], downloadRequest = 0, catalogStatus = '', loadingCatalog = false, loadingDownloads = false;
+    const brand=E('div','ape-brand'), brandText=E('div');
+    brandText.append(E('strong','','APE'),E('span','',t('应用商店','APP STORE')));
+    brand.append(symbol('bag'),brandText);
+    const navigation=E('nav','ape-navigation'), utilities=E('div','ape-utilities');
+    navigation.setAttribute('aria-label',t('商店导航','Store navigation'));
+    sidebar.append(brand,E('div','ape-nav-caption',t('你的应用空间','YOUR SPACE')),navigation,utilities);
+    const hero=E('section','ape-hero'), heroText=E('div','ape-hero-copy'), art=E('div','ape-hero-art');
+    heroText.append(E('span','ape-eyebrow',t('让桌面更有意思','A LITTLE MORE YOU')),E('h1','',t('小应用，大可能。','Small apps. Big possibilities.')),
+      E('p','',t('发现实用工具、经典游戏，还有属于你的桌面小组件。','Useful tools, familiar games, and little things that make your desktop yours.')));
+    art.setAttribute('aria-hidden','true');
+    const artWindow=E('div','ape-art-window'), artDots=E('div','ape-art-dots');
+    artDots.append(E('i'),E('i'),E('i'));
+    artWindow.append(artDots,symbol('bag'),E('b','','APE'));
+    const artTile=E('div','ape-art-tile');artTile.append(symbol('discover'));
+    const artTile2=E('div','ape-art-tile ape-art-tile-small');artTile2.append(symbol('library'));
+    art.append(E('div','ape-art-orbit'),artWindow,artTile,artTile2);hero.append(heroText,art);
+    const section=E('div','ape-section-heading'), heading=E('h2'), results=E('span','ape-results');
+    results.setAttribute('role','status');results.setAttribute('aria-live','polite');section.append(heading,results);
+    const search=E('label','ape-search');
+    const footer=E('footer','ape-footer');footer.append(E('span','ape-connection'),status,E('span','ape-footer-brand','APE / Winoid'));
     const localDownload = async id => {
       const response = await fetch('ape-downloads/'+encodeURIComponent(id),{cache:'no-store',headers:{'X-Winoid-APE':'1'}});
       if (!response.ok) throw Error(t('文件不可用，请刷新或选择本地安装。','File unavailable. Refresh or choose Local install.'));
@@ -562,36 +614,40 @@
     };
     async function loadDownloads() {
       const request = ++downloadRequest;
+      loadingDownloads=true;
+      if(tab==='downloads')render();
       try {
         const items = await (await localDownload('list')).json();
         if (request!==downloadRequest) return;
         downloads = items;
-        if (tab==='downloads') render();
       } catch (error) { if (tab==='downloads' && request===downloadRequest) fail(error); }
+      finally { if(request===downloadRequest){loadingDownloads=false;if(tab==='downloads')render(true);} }
     }
     function showTab(next) {
-      tab = next; query.value = ''; render();
-      if (next==='downloads') loadDownloads();
+      tab = next; query.value = '';scroll.scrollTop=0;
+      if (next==='downloads') loadDownloads();else render(true);
     }
     const categories = E('nav','ape-tools ape-categories');
     const category = item => !item.file ? item.category : item.file.includes('/') ? item.file.split('/')[0] : 'other';
     const labels = new Map([['',t('全部','All')],['widgets',t('桌面插件','Widgets')],['tools',t('实用工具','Tools')],['games',t('游戏','Games')],['other',t('其他','Other')]]);
-    const discover = button(toolbar,t('发现','Discover'),() => showTab('discover'));
-    const installedTab = button(toolbar,t('已安装','Installed'),() => showTab('library'));
-    const downloadsTab = XP.nativeAvailable && button(toolbar,t('已下载','Downloads'),()=>showTab('downloads'));
-    const choose = button(toolbar,t('下载线路 ▾','Route ▾'),()=>{
+    const discover = decorate(button(navigation,t('发现','Discover'),() => showTab('discover')),'discover');
+    const installedTab = decorate(button(navigation,t('已安装','Installed'),() => showTab('library')),'library');
+    const installedCount=E('span','ape-nav-count');installedCount.setAttribute('aria-hidden','true');installedTab.append(installedCount);
+    const downloadsTab = XP.nativeAvailable && decorate(button(navigation,t('已下载','Downloads'),()=>showTab('downloads')),'download');
+    const choose = decorate(button(utilities,t('下载线路 ▾','Route ▾'),()=>{
       const bounds=choose.getBoundingClientRect();
       XP.showContextMenu(bounds.left,bounds.bottom,Object.entries(routes).map(([name,label])=>({
         label,checked:preference===name,action:()=>{
           preference=name;XP.saveSetting('apeRoute',name);load();
         }
       })));
-    });
+    }),'route');
     const query = E('input','xp-input');
-    query.type = 'search'; query.placeholder = t('搜索应用','Search apps'); query.oninput = render;
-    toolbar.append(query);
-    const reload = button(toolbar,'↻',()=>tab==='downloads'?loadDownloads():load());
-    reload.title = t('刷新','Refresh');
+    query.type = 'search'; query.placeholder = t('搜索你的下一个好应用','Find your next favorite app');query.setAttribute('aria-label',t('搜索应用','Search apps')); query.oninput = ()=>render();
+    search.append(symbol('search'),query);toolbar.append(search);
+    const reload = button(toolbar,'',()=>tab==='downloads'?loadDownloads():load());
+    reload.classList.add('ape-refresh');reload.append(symbol('refresh'));
+    reload.title = t('刷新','Refresh');reload.setAttribute('aria-label',reload.title);
     const picker = E('input'); picker.type = 'file'; picker.hidden = true;
     picker.accept = '.ape,application/x-winoid-ape';
     picker.onchange = async () => {
@@ -602,7 +658,7 @@
         await installFile(file);
       } catch (error) { fail(error); }
     };
-    button(toolbar,t('本地安装','Local install'),() => picker.click());
+    const localInstall=decorate(button(toolbar,t('本地安装','Local install'),() => picker.click()),'plus');localInstall.classList.add('ape-primary','ape-local-install');
     async function openLink(value,direct,listing) {
       let url;
       try {
@@ -616,7 +672,7 @@
         XP.notify(title,t('已加入 LinBrowser 下载队列。完成后请在“已下载”中安装。','Queued in LinBrowser. Install from Downloads when complete.'));
       } catch (error) { fail(error); }
     }
-    button(toolbar,t('链接下载','Download link'),()=>XP.dialog({
+    decorate(button(utilities,t('链接下载','Download link'),()=>XP.dialog({
       title:t('网盘或在线下载','Cloud or online download'),icon:'apeshop',width:450,height:230,
       message:XP.nativeAvailable ? t('网盘分享页用内置浏览器打开。完整 .ape 直链可直接下载，完成后在“已下载”中安装。',
         'Open a cloud share in LinBrowser or download a direct .ape link. Install from Downloads when complete.') :
@@ -624,13 +680,35 @@
       input:{placeholder:'https://'},buttons:[{label:t('浏览器打开','Open link'),onClick:value=>openLink(value,false)},
         ...XP.nativeAvailable?[{label:t('直链下载','Direct download'),onClick:value=>openLink(value,true)}]:[],
         {label:t('取消','Cancel')}]
-    }));
+    })),'link');
+    function card(icon,name,version,description) {
+      const row=E('article','ape-item'), top=E('div','ape-item-heading'), info=E('div','ape-item-info');
+      const details=E('div','ape-item-details'),actions=E('div','ape-actions');
+      info.append(E('strong','',name));if(version)info.append(E('small','','v'+version));
+      const summary=E('p','',description);summary.title=description;
+      top.append(image(icon),info);details.append(summary);row.append(top,details,actions);list.append(row);
+      row.style.setProperty('--card-index',Math.min(list.childElementCount-1,7));
+      return {row,details,actions};
+    }
+    function empty(message) {
+      const panel=E('div','ape-empty');panel.append(symbol(query.value?'search':'bag'),E('h3','',message));
+      const searching=!!query.value.trim();
+      panel.append(E('p','',searching?t('试试其他关键词，或浏览全部应用。','Try a different search, or explore all apps.'):
+        tab==='downloads'?t('通过链接下载应用，完成后就会显示在这里。','Your completed app downloads will appear here.'):
+        t('安装喜欢的应用，让桌面更合心意。','Find something you like and make yourself at home.')));
+      if(searching)button(panel,t('清除搜索','Clear search'),()=>{query.value='';render(true);query.focus();});
+      else if(tab==='library')button(panel,t('去发现应用','Explore apps'),()=>showTab('discover'));
+      list.append(panel);
+    }
+    function skeleton() {
+      for(let i=0;i<4;i++){
+        const tile=E('div','ape-skeleton');tile.setAttribute('aria-hidden','true');tile.append(E('i'),E('b'),E('span'),E('span'));list.append(tile);
+      }
+    }
     function renderDownloads() {
       for (const item of downloads) {
         if (!item.name.toLowerCase().includes(query.value.trim().toLowerCase())) continue;
-        const row = E('article','ape-item'), details = E('div'), actions = E('div','ape-actions');
-        details.append(E('strong','',item.name),E('p','',(item.size/1048576).toFixed(2)+' MiB · '+new Date(item.time).toLocaleString()));
-        row.append(image('apeshop'),details,actions); list.append(row);
+        const {actions}=card('apeshop',item.name,'',(item.size/1048576).toFixed(2)+' MiB · '+new Date(item.time).toLocaleString());
         const install = button(actions,t('安装','Install'),async () => {
           install.disabled = true; install.textContent=t('读取中…','Reading…');
           try {
@@ -647,18 +725,23 @@
           finally { install.disabled=false; install.textContent=t('安装','Install'); }
         });
       }
-      if (!list.childElementCount) list.append(E('p','ape-empty',t('暂无匹配的 .ape 文件。点击“链接下载”或在 LinBrowser 中下载。',
-        'No matching .ape downloads. Use Download link or LinBrowser.')));
+      results.textContent=list.childElementCount+' '+t('个下载','downloads');
+      if (!list.childElementCount) {if(loadingDownloads)skeleton();else empty(t('还没有下载的应用','No downloads yet'));}
     }
-    root.append(toolbar,categories,list,status,picker);
-    const win = XP.openWindow({id:'apeshop',title,icon:'apeshop',width:680,height:445,minWidth:330,minHeight:250,content:root});
-    function render() {
+    scroll.append(hero,section,categories,list);workspace.append(toolbar,scroll,footer);root.append(sidebar,workspace,picker);
+    const win = XP.openWindow({id:'apeshop',title,icon:'apeshop',width:930,height:680,minWidth:330,minHeight:280,content:root,windowClass:'ape-store-window'});
+    function render(animate=false) {
       const library = tab==='library', downloading = tab==='downloads';
       discover.setAttribute('aria-pressed', String(tab==='discover'));
       installedTab.setAttribute('aria-pressed', String(library));
       if (downloadsTab) downloadsTab.setAttribute('aria-pressed', String(downloading));
-      reload.disabled = !downloading && loadingCatalog;
+      root.dataset.view=tab;root.dataset.loading=String(downloading?loadingDownloads:loadingCatalog);
+      installedCount.textContent=installed.size;
+      reload.disabled = downloading?loadingDownloads:loadingCatalog;
       status.textContent = downloading ? 'LinBrowser · '+downloads.length : catalogStatus;
+      hero.hidden=library||downloading||!!selected||!!query.value.trim();
+      heading.textContent=query.value.trim()?t('搜索结果','Search results'):library?t('你的应用','Your collection'):downloading?t('下载与安装','Ready when you are'):selected?labels.get(selected)||selected:t('发现好应用','Made for your desktop');
+      list.dataset.animate=String(animate===true);list.setAttribute('aria-busy',String(downloading?loadingDownloads:loadingCatalog&&!catalog.length));
       list.replaceChildren();
       categories.replaceChildren();
       categories.hidden = library || downloading;
@@ -666,17 +749,17 @@
       const folders = new Set(['',...catalog.map(category)]);
       if (!folders.has(selected)) selected = '';
       for (const folder of folders) {
-        const tab = button(categories,labels.get(folder) || folder,() => { selected = folder; render(); });
+        const tab = button(categories,labels.get(folder) || folder,() => { selected = folder; render(true); });
         tab.setAttribute('aria-pressed',String(folder === selected));
       }
       const items = library ? [...installed.values()] : catalog;
       for (const pkg of items) {
         if (!library && selected && category(pkg) !== selected) continue;
         if (![pkg.name,pkg.id,pkg.description].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())) continue;
-        const row = E('article','ape-item'), details = E('div'), actions = E('div','ape-actions');
-        details.append(E('strong','',pkg.name),E('small','','v'+pkg.version),E('p','',pkg.description));
-        row.append(image(pkg.icon),details,actions); list.append(row);
+        const {row,details,actions}=card(pkg.icon,pkg.name,pkg.version,pkg.description);
         const current = installed.get(pkg.id);
+        if(current){row.dataset.installed='true';const badge=E('span','ape-installed-badge',t('已添加','Added'));details.prepend(badge);}
+        if(pkg.size)details.append(E('small','ape-size',pkg.size<1048576?Math.max(1,Math.round(pkg.size/1024))+' KB':(pkg.size/1048576).toFixed(1)+' MB'));
         if (current) button(actions,t('打开','Open'),() => launch(current));
         if (library && XP.getSetting('desktopEntrySettings', {})[key(pkg.id)]?.hidden) {
           button(actions,t('恢复图标','Restore icon'),() => {
@@ -710,7 +793,11 @@
           });
         }
       }
-      if (!list.childElementCount) list.append(E('p','ape-empty',library && !installed.size ? t('还没有安装应用','No installed applications') : t('没有匹配的应用','No matching applications')));
+      results.textContent=list.childElementCount+' '+t('个应用','apps');
+      if (!list.childElementCount) {
+        if(!library&&loadingCatalog&&!catalog.length)skeleton();
+        else empty(library && !installed.size ? t('还没有安装应用','No installed applications') : t('没有匹配的应用','No matching applications'));
+      }
     }
     async function load() {
       const current=++generation;
@@ -750,7 +837,7 @@
         route = result.route;
         catalogStatus = routes[preference]+' → '+sources[route][0]+' · '+catalog.length;
       } catch { if(current===generation)catalogStatus = t('目录加载失败','Catalog unavailable'); }
-      finally { if(current===generation){ loadingCatalog = false; render(); } }
+      finally { if(current===generation){ loadingCatalog = false; render(true); } }
     }
     win.renderShop = render;
     win.reloadDownloads = loadDownloads;

@@ -1,0 +1,14 @@
+{
+  "id": "example.hello-linux",
+  "name": "Hello Linux",
+  "version": "1.0.0",
+  "category": "tools",
+  "description": "最小 Linux ARM64 APE：输出系统信息并在持久 HOME 写入文件。",
+  "launcher": {
+    "type": "linux-arm64",
+    "entry": "start.sh",
+    "args": [],
+    "display": "terminal",
+    "renderer": "software"
+  }
+}

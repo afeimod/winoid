@@ -101,12 +101,19 @@
     function failure(error){
       if(closed)return;
       playing=false;nativeMode=false;message.hidden=false;
+      message.classList.add('pvz-failed');
       const explanations={pvz_wrong_package:t('安装包与本版 Winoid 不匹配，请使用配套 APE。','Install the matching APE package.'),
         pvz_arm64_required:t('此游戏需要 ARM64 设备。','ARM64 is required.'),pvz_storage:t('可用空间不足，请清理后重试。','Not enough space to unpack the game.'),
         pvz_gpu_unavailable:t('Android GPU 显示组件初始化失败，可切换 CPU 兼容模式重试。','Android GPU display initialization failed. Try CPU compatibility mode.'),
-        pvz_launch_failed:t('启动失败，请检查存储空间和系统执行权限。','Check available storage and system execution permissions.')};
+        pvz_launch_failed:t('启动失败，实际错误见下方诊断。','Launch failed. See the actual error below.')};
       message.textContent=explanations[error.code]||error.message;
       XP.browserPost('apePvz',{action:'stop',session});
+      const turn=generation,details=E('pre','pvz-diagnostics'),retry=E('button','xp-button',t('重试','Retry')),settings=E('button','xp-button',t('显示设置','Display settings')),copy=E('button','xp-button',t('复制诊断','Copy diagnostics'));
+      details.textContent=error.message;message.append(details,settings,retry,copy);
+      retry.onclick=()=>restart().catch(failure);
+      settings.onclick=event=>XP.showContextMenu(event.clientX,event.clientY,Array.from(renderSelect.options,option=>({label:option.text,checked:options.renderer===option.value,action:()=>{renderSelect.value=option.value;renderSelect.onchange();}})));
+      request('diagnostics').then(value=>{if(!closed&&turn===generation&&!playing)details.textContent=JSON.stringify(value,null,2);}).catch(()=>{});
+      copy.onclick=async()=>{try{await navigator.clipboard.writeText(details.textContent);copy.textContent=t('已复制','Copied');}catch{details.focus();}};
     }
     let useBridge=false,startedAt=0;
     function exitMessage(status){
@@ -202,6 +209,7 @@
     }
     async function restart(force){
       const turn=++generation;clearTimeout(timer);playing=false;nativeMode=false;last='0';useBridge=false;
+      message.classList.remove('pvz-failed');
       message.hidden=false;message.textContent=t('准备游戏…','Preparing game…');
       if(!XP.nativeAvailable)throw Error(t('请使用 ARM64 版 Winoid 0.7.2 打开。','Open in Winoid 0.7.2 on Android ARM64.'));
       archive??=(await read()).resources?.['pvz.zip'];

@@ -31,7 +31,7 @@ export function linkEntry(value,category) {
   if(shareCode!==undefined && (!shareUrl || typeof shareCode!=='string' || shareCode.length>64))throw Error('Invalid share code: '+id);
   if(size!==undefined && (!Number.isSafeInteger(size)||size<1))throw Error('Invalid package size: '+id);
   if(sha256!==undefined && (typeof sha256!=='string'||!/^[a-f0-9]{64}$/.test(sha256)))throw Error('Invalid SHA-256: '+id);
-  return {id,name,version,description,icon,category,downloadUrl,shareUrl,shareCode,size,sha256};
+  return {id,name,version,description,icon,category,downloadUrl,shareUrl,shareCode,size,sha256,...(value.launcher?{launcher:value.launcher}:{})};
 }
 
 async function entry(path,file,items) {
@@ -54,14 +54,14 @@ async function entry(path,file,items) {
       }
     } else raw=await readFile(path);
   } finally { await handle.close(); }
-  const {format,id,name,version,description,icon,html,blocks,resources} = JSON.parse(raw);
+  const {format,id,name,version,description,icon,html,blocks,resources,launcher} = JSON.parse(raw);
   if (format !== (binary?'ape/2':'ape/1') || typeof id !== 'string' || !/^[a-z][a-z0-9.-]{1,62}$/.test(id) ||
       typeof html !== 'string' || !html.trim()) throw Error(`Invalid application: ${file}`);
   for (const [value,max] of [[name,48],[version,24],[description,240],[icon,64000]]) {
     if (typeof value !== 'string' || !value.trim() || value.length > max) throw Error(`Invalid metadata: ${file}`);
   }
   if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(icon)) throw Error(`Invalid icon: ${file}`);
-  const app={id,name,version,description,icon,file,size,sha256:await digest(path)};
+  const app={id,name,version,description,icon,file,size,sha256:await digest(path),...(launcher?{launcher}:{})};
   if(binary){
     const names=new Set(Object.keys(resources||{}));
     if(!Array.isArray(blocks))throw Error('Missing APE2 blocks');

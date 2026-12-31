@@ -40,9 +40,9 @@ android {
         // Termux executes packages from the private prefix; Android's W^X policy
         // denies this for targetSdk >= 29. Match the supplied Linbox runtime.
         targetSdk = 28
-        versionCode = 41
+        versionCode = 70
         buildConfigField("boolean", "BUNDLE_PVZ", bundlePvz.toString())
-        versionName = "0.7.4"
+        versionName = "0.7.33"
         testInstrumentationRunner = "com.winoid.desktop.CameraPreviewInstrumentation"
         resConfigs("zh", "en")
     }
@@ -94,7 +94,9 @@ android {
 dependencies {
     implementation(project(":termux-x11"))
     implementation("androidx.preference:preference:1.1.1")
-    implementation("com.github.luben:zstd-jni:1.5.6-3")
+    // Android must package the AAR's bionic JNI libraries; the desktop JAR
+    // only supplies glibc binaries and cannot initialize on Android.
+    implementation("com.github.luben:zstd-jni:1.5.6-3@aar")
     val composeBom = platform("androidx.compose:compose-bom:2025.11.01")
     implementation(composeBom)
 
@@ -128,6 +130,8 @@ dependencies {
     ksp("androidx.room:room-compiler:2.7.2")
 
     testImplementation("junit:junit:4.13.2")
+    // JVM unit tests need the desktop native library instead of Android JNI.
+    testImplementation("com.github.luben:zstd-jni:1.5.6-3")
     // Exercise the actual gamepad JSON persistence on the JVM, outside Android's stubs.
     testImplementation("org.json:json:20240303")
     debugImplementation("androidx.compose.ui:ui-tooling")
@@ -135,6 +139,44 @@ dependencies {
 }
 
 val terminalNativeOutput = layout.buildDirectory.dir("terminal-native")
+val linuxNativeOutput = layout.buildDirectory.dir("linux-native")
+android.sourceSets.getByName("main").jniLibs.srcDir(linuxNativeOutput)
+val linuxNativeBuild = tasks.register<Exec>("buildLinuxNative") {
+    inputs.dir(rootProject.file("third_party/linux-arm64"))
+    inputs.file(rootProject.file("tools/runtime/build-linux-native.py"))
+    outputs.dir(linuxNativeOutput)
+    commandLine("python3", rootProject.file("tools/runtime/build-linux-native.py").absolutePath,
+        "--output", linuxNativeOutput.get().asFile.absolutePath)
+}
+tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.contains("JniLib")) }
+    .configureEach { dependsOn(linuxNativeBuild) }
+val minecraftGpuOutput = layout.buildDirectory.dir("minecraft-native")
+val wrapperAssets = layout.buildDirectory.dir("wrapper-assets")
+android.sourceSets.getByName("main").assets.srcDir(wrapperAssets)
+val wrapperSupportBuild = tasks.register<Exec>("buildWrapperSupport") {
+    inputs.dir(rootProject.file("third_party/wrapper-deps"))
+    inputs.file(rootProject.file("tools/minecraft/build_wrapper_support.py"))
+    outputs.dir(wrapperAssets)
+    commandLine("python3", rootProject.file("tools/minecraft/build_wrapper_support.py").absolutePath,
+        "--output", wrapperAssets.get().asFile.resolve("gpu-wrapper").absolutePath)
+}
+tasks.named("preBuild").configure { dependsOn(wrapperSupportBuild) }
+android.sourceSets.getByName("main").jniLibs.srcDir(minecraftGpuOutput)
+val minecraftGpuBuild = tasks.register<Exec>("buildMinecraftGpu") {
+    group = "build"
+    description = "Build the pinned ARM64 Bionic Zink/GLES server for Minecraft"
+    inputs.dir("src/main/cpp/minecraft")
+    inputs.dir(rootProject.file("third_party/minecraft-gpu"))
+    inputs.file(rootProject.file("tools/minecraft/build_gpu.py"))
+    inputs.file(rootProject.file("tools/minecraft/build_zink.py"))
+    inputs.file(rootProject.file("tools/minecraft/build_adrenotools.py"))
+    inputs.property("androidNdkHome", providers.environmentVariable("ANDROID_NDK_HOME").orElse(""))
+    outputs.dir(minecraftGpuOutput)
+    commandLine("python3", rootProject.file("tools/minecraft/build_gpu.py").absolutePath,
+        "--output", minecraftGpuOutput.get().asFile.absolutePath)
+}
+tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.contains("JniLib")) }
+    .configureEach { dependsOn(minecraftGpuBuild) }
 val terminalNativeBuild = tasks.register<Exec>("buildTerminalNative") {
     group = "build"
     description = "Build Winoid PTY JNI and binary-safe prefix relocation for all ABIs"

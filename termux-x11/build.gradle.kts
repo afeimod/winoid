@@ -79,7 +79,9 @@ dependencies {
     implementation("com.google.android.material:material:1.9.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     // Wine 容器备份功能（TarCompressorUtils）使用，与参考实现一致
-    implementation("com.github.luben:zstd-jni:1.5.2-3")
+    // Match the application's Android AAR; a transitive desktop JAR would
+    // reintroduce duplicate Java classes alongside the Android JNI artifact.
+    implementation("com.github.luben:zstd-jni:1.5.6-3@aar")
     implementation("org.tukaani:xz:1.7")
     implementation("org.apache.commons:commons-compress:1.20")
     // 框架隐藏 API 编译桩（运行期由真实框架提供）

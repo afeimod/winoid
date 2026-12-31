@@ -128,6 +128,9 @@ object TermuxEnvironment {
         env.add("PREFIX=$prefix")
         env.add("WINOID_ARM64_HOME=" + com.winoid.desktop.Arm64Environment.base(context).path)
         env.add("WINOID_ARM64_ROOT=" + com.winoid.desktop.Arm64Environment.image(context).path)
+        env.add("WINOID_LINUX_ROOTFS=" + com.winoid.desktop.LinuxArm64Environment.root(context).path)
+        env.add("WINOID_LINUX_NATIVE=" + context.applicationInfo.nativeLibraryDir)
+        env.add("WINOID_LINUX_X11_SOCKET_DIR=" + File(tmpDir(context), ".X11-unix").path)
 
         // 对齐上游 Termux（TermuxShellUtils.buildEnvironment 必设项）：
         // 子进程必须能解析 $PREFIX/lib 下的动态库。缺失时仅自带 DT_RPATH

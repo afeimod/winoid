@@ -1,0 +1,57 @@
+--- a/src/gallium/drivers/zink/zink_draw.cpp
++++ b/src/gallium/drivers/zink/zink_draw.cpp
+@@ -282,7 +282,7 @@
+       if (BATCH_CHANGED || pipeline_changed || ctx->shobj_draw)
+          VKCTX(CmdBindPipeline)(bs->cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+       ctx->shobj_draw = false;
+-   } else {
++   } else if (ctx->curr_program->base.uses_shobj) {
+       if (BATCH_CHANGED || shaders_changed || !ctx->shobj_draw) {
+          VkShaderStageFlagBits stages[] = {
+             VK_SHADER_STAGE_VERTEX_BIT,
+@@ -298,6 +298,11 @@
+          VKCTX(CmdSetRasterizationStreamEXT)(bs->cmdbuf, 0);
+       }
+       ctx->shobj_draw = true;
++   } else {
++      /* A failed pipeline is not a shader-object program. Never issue a draw
++       * with stale state or call unsupported CmdBindShadersEXT dispatch. */
++      fprintf(stderr, "WINOID_GPU_ERROR=zink_graphics_pipeline_unavailable\n");
++      abort();
+    }
+    return pipeline_changed;
+ }
+--- a/src/gallium/drivers/zink/zink_pipeline.c
++++ b/src/gallium/drivers/zink/zink_pipeline.c
+@@ -408,14 +408,29 @@
+    pci.pStages = shader_stages;
+    pci.stageCount = num_stages;
+ 
+-   VkPipeline pipeline;
++   VkPipeline pipeline = VK_NULL_HANDLE;
+    u_rwlock_wrlock(&prog->base.pipeline_cache_lock);
+    VkResult result;
+    VRAM_ALLOC_LOOP(result,
+       VKSCR(CreateGraphicsPipelines)(screen->dev, prog->base.pipeline_cache, 1, &pci, NULL, &pipeline),
++      /* Retry the same shader/state with Vulkan's disable-optimization hint.
++       * This changes neither the driver nor the requested GL features. */
++      if (result == VK_ERROR_UNKNOWN &&
++          !(pci.flags & VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT)) {
++         fprintf(stderr, "WINOID_GPU_PIPELINE_RETRY=disable-optimization original=%s topology=%u stages=%u\n",
++                 vk_Result_to_str(result), primitive_topology, num_stages);
++         if (pipeline != VK_NULL_HANDLE)
++            VKSCR(DestroyPipeline)(screen->dev, pipeline, NULL);
++         pipeline = VK_NULL_HANDLE;
++         pci.flags |= VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
++         VRAM_ALLOC_LOOP(result,
++            VKSCR(CreateGraphicsPipelines)(screen->dev, prog->base.pipeline_cache, 1, &pci, NULL, &pipeline));
++         fprintf(stderr, "WINOID_GPU_PIPELINE_RETRY_RESULT=%s\n", vk_Result_to_str(result));
++      }
+       u_rwlock_wrunlock(&prog->base.pipeline_cache_lock);
+       if (result != VK_SUCCESS) {
+-         mesa_loge("ZINK: vkCreateGraphicsPipelines failed (%s)", vk_Result_to_str(result));
++         mesa_loge("ZINK: vkCreateGraphicsPipelines failed (%s) topology=%u stages=%u flags=0x%x dynamic_states=%u",
++                   vk_Result_to_str(result), primitive_topology, num_stages, pci.flags, state_count);
+          return VK_NULL_HANDLE;
+       }
+    );
