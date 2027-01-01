@@ -1,6 +1,8 @@
 import importlib.util
 import fcntl
+import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -38,6 +40,18 @@ def executable(interpreter='/system/bin/linker64', machine=183, needed='libc.so'
     return bytes(data)
 
 
+def install_licenses(work, custom=''):
+    # Exercise the actual packaging function without starting a cross-build.
+    script = (build.REFERENCE / 'build-rootfs-arch.sh').read_text()
+    start = script.index('install_license() {')
+    function = script[start:script.index('\n# @package', start)]
+    environment = dict(os.environ, wsDir=str(work), srcDir=str(work / 'src'),
+                       pjName='glib', destDir=str(work / 'runtime'), prefix='/usr',
+                       pkgSrcDir='', agreementTargetFile=str(custom))
+    subprocess.run(['bash', '-e', '-c', 'info() { :; }; warn() { :; };\n' +
+                    function + '\ninstall_license'], env=environment, check=True)
+
+
 class BionicBuildTest(unittest.TestCase):
     def test_native_flock_keeps_the_shells_lock_after_the_helper_exits(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -71,6 +85,61 @@ class BionicBuildTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'runtime link'):
                 check.check(root)
 
+    def test_source_and_custom_license_links_survive_runtime_packaging(self):
+        with tempfile.TemporaryDirectory(prefix='bionic-licenses-') as temporary:
+            work = Path(temporary)
+            source = work / 'src/glib'
+            texts = source / 'LICENSES'
+            texts.mkdir(parents=True)
+            (texts / 'LGPL-2.1.txt').write_text('GLib license text\n')
+            (source / 'COPYING').symlink_to('LICENSES/LGPL-2.1.txt')
+            (source / 'COPYING.custom').symlink_to(texts / 'LGPL-2.1.txt')
+            custom = work / 'custom'
+            custom.mkdir()
+            (custom / 'NOTICE').symlink_to('../src/glib/LICENSES/LGPL-2.1.txt')
+            install_licenses(work, custom / 'NOTICE')
+            runtime = work / 'runtime'
+            for name in ['COPYING', 'COPYING.custom', 'NOTICE']:
+                license_file = runtime / 'usr/share/licenses/glib' / name
+                self.assertFalse(license_file.is_symlink())
+                self.assertEqual('GLib license text\n', license_file.read_text())
+            self.assertTrue((source / 'COPYING').is_symlink())
+            # The runtime must remain valid after both source trees disappear.
+            (runtime / 'usr/local/bin').mkdir(parents=True)
+            (runtime / 'usr/local/bin/box64').write_bytes(executable())
+            (runtime / 'usr/bin').mkdir()
+            (runtime / 'usr/bin/box64').symlink_to('../local/bin/box64')
+            archive = work / 'runtime.tar'
+            subprocess.run(['tar', '-cf', archive, '-C', runtime, 'usr'], check=True)
+            shutil.rmtree(work / 'src')
+            shutil.rmtree(custom)
+            extracted = work / 'extracted'
+            extracted.mkdir()
+            subprocess.run(['tar', '-xf', archive, '-C', extracted], check=True)
+            check.check(extracted, component='box64')
+
+    def test_license_rebuild_replaces_old_links_without_overwriting_their_targets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            source = work / 'src/glib'
+            source.mkdir(parents=True)
+            (source / 'COPYING').write_text('current license\n')
+            custom = work / 'NOTICE'
+            custom.write_text('current notice\n')
+            old = work / 'old-license'
+            old.write_text('previous source license\n')
+            dest = work / 'runtime/usr/share/licenses/glib'
+            dest.mkdir(parents=True)
+            (dest / 'COPYING').symlink_to(old)
+            (dest / 'NOTICE').symlink_to('missing-source-license')
+            for _ in range(2):
+                install_licenses(work, custom)
+                self.assertFalse((dest / 'COPYING').is_symlink())
+                self.assertFalse((dest / 'NOTICE').is_symlink())
+                self.assertEqual('current license\n', (dest / 'COPYING').read_text())
+                self.assertEqual('current notice\n', (dest / 'NOTICE').read_text())
+                self.assertEqual('previous source license\n', old.read_text())
+
     def test_reference_workspace_keeps_winoid_prefix_and_verified_local_source(self):
         with tempfile.TemporaryDirectory() as temporary:
             work = Path(temporary)
@@ -87,9 +156,16 @@ class BionicBuildTest(unittest.TestCase):
                 self.assertIn('urlType="others"', wine)
                 self.assertIn('\ncustom_url() {\n', wine)
                 self.assertIn('--enable-archs=arm64ec,aarch64,i386', wine)
+                suspend = 'projects/hangover-wine/0023-wine11-suspend.patch.beforehostbuild'
+                self.assertEqual((HERE / 'wine11-thread-suspend.patch').read_bytes(),
+                                 (recipe / suspend).read_bytes())
                 for path in [recipe / 'custom.conf', recipe / 'projects/hangover-wine/build.sh']:
                     subprocess.run(['bash', '-n', path], check=True)
-                proton, _ = build.configure(work, 'proton10')
+                proton_work = work / 'proton10'
+                proton_work.mkdir()
+                (proton_work / 'wine-source.tar').write_bytes(archive.read_bytes())
+                proton, _ = build.configure(proton_work, 'proton10')
+                self.assertFalse((proton / suspend).exists())
                 self.assertEqual((HERE / 'proton10-arm64-wdscore.patch').read_bytes(),
                                  (proton / 'projects/hangover-wine/0023-wdscore-i386.patch.beforehostbuild').read_bytes())
                 archive.write_bytes(b'corrupt')

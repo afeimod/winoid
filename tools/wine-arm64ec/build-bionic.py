@@ -48,7 +48,12 @@ api="28"
 def configure(work, flavor):
     """Keep the supplied reference immutable; configure a separate build workspace."""
     recipe = configure_reference(work)
-    if flavor == 'proton10':
+    if flavor == 'wine':
+        # Complete the Wine 11.0 suspend pipeline before the reference's
+        # Wine 9/10 hunks can leave its exports without implementations.
+        shutil.copyfile(Path(__file__).with_name('wine11-thread-suspend.patch'),
+                        recipe / 'projects/hangover-wine/0023-wine11-suspend.patch.beforehostbuild')
+    elif flavor == 'proton10':
         # The pinned Valve tree also needs its x86-only C++ stubs restricted
         # before the host tools parse PE exports, independently of Unix libc.
         shutil.copyfile(Path(__file__).with_name('proton10-arm64-wdscore.patch'),

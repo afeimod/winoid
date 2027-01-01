@@ -41,6 +41,10 @@ jobs:
         with:
           node-version: '22'
       - uses: ./.github/actions/bionic-host
+      - name: Check Wine recipe and license packaging regressions
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tools/wine-arm64ec -p 'test_bionic.py' -v 2>&1 | tee build/ci-logs/wine-recipe-tests.log
       - name: Build Bionic Wine and its dependency tree
         run: |
           set -euo pipefail

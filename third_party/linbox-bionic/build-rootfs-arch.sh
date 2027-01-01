@@ -769,7 +769,9 @@ install_license() {
   if [[ -n "$_licSrcDir" ]]; then
     for _f in $(ls -A "$_licSrcDir" 2>/dev/null); do
       if [[ -f "${_licSrcDir}/${_f}" ]] && [[ "${_f^^}" =~ ^(LICENSE|LICENCE|COPYING|COPYRIGHT|NOTICE) ]]; then
-        cp -a "${_licSrcDir}/${_f}" "${_licDir}/"
+        # COPYING 可链接到源码内的 LICENSES/；包里必须携带正文，不能保留
+        # 指向未打包源码的链接。替换旧目标也避免重建时沿遗留链接写回源码。
+        cp -aL --remove-destination "${_licSrcDir}/${_f}" "${_licDir}/"
         info "安装协议文件 => ${pjName}/${_f}"
         _found=1
       fi
@@ -786,7 +788,7 @@ install_license() {
       local _agreeMatched=0
       for _agree in ${_agreeSrc}; do
         if [[ -f "$_agree" ]]; then
-          cp -a "$_agree" "${_licDir}/"
+          cp -aL --remove-destination "$_agree" "${_licDir}/"
           info "安装自定义协议文件 => ${pjName}/$(basename "$_agree")"
           _found=1
           _agreeMatched=1
