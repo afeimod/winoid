@@ -18,6 +18,11 @@ runs:
         set -euo pipefail
         sudo -E bash third_party/linbox-bionic/host-deps.sh 2>&1 | tee build/ci-logs/host-deps.log
         sudo apt-get install -y --no-install-recommends zstd
+    - name: Check Meson cross-build linking
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 tools/wine-arm64ec/test_meson_cross.py 2>&1 | tee build/ci-logs/meson-cross.log
     - name: Prepare writable Android configure prefix
       shell: bash
       run: |

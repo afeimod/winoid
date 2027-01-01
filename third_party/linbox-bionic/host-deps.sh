@@ -145,8 +145,11 @@ if [[ -f /etc/os-release ]]; then
     #    RECORD file not found. Hint: The package was installed by debian."
     python3 -m pip install --break-system-packages --ignore-installed mako PyYAML \
       || { echo "mako/PyYAML 安装失败!" && exit 1; }
-    python3 -m pip install --break-system-packages --ignore-installed meson ninja \
-      || python3 -m pip install --ignore-installed meson ninja \
+    # Meson 1.13.1 filters absolute cross-build RPATHs but still emits an empty
+    # -Wl,-rpath, argument; Clang then lets -rpath consume --start-group.
+    # Keep the version covered by tools/wine-arm64ec/test_meson_cross.py.
+    python3 -m pip install --break-system-packages --ignore-installed 'meson==1.12.1' ninja \
+      || python3 -m pip install --ignore-installed 'meson==1.12.1' ninja \
       || { echo "meson/ninja 安装失败!" && exit 1; }
     hash -r
     command -v meson >/dev/null 2>&1 || export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"

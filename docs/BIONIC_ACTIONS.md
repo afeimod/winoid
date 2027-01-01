@@ -57,5 +57,10 @@ Box64 主程序使用 /system/bin/linker64，ARM64 dynarec；配方中的 x86 �
 检查器拒绝宿主 glibc ELF、错误架构、断链、缺失动态依赖与缺少的 GPU 组件。
 三个工作流均上传独立的 logs artifact，失败时下载后提供其中日志即可继续修正。
 
+构建机固定安装 Meson 1.12.1，并在下载 NDK、编译依赖前测试交叉链接。
+Meson 1.13.1 会在此交叉构建中生成空的 `-Wl,-rpath,`，使 FreeType 链接报
+`ld.lld: error: stray --end-group`；Wine / Proton 因此都会在 APE 打包前中止。
+遇到该错误时需用修复后的提交重新运行工作流；诊断结果见 `meson-cross.log`。
+
 本机是 ARM64，尚未在这里完成参考 x86_64 NDK 工具链的全量 Wine/Mesa/Box64 构建。
 工作流校验与脚本回归通过不代表 GitHub 的首次完整构建或手机游戏运行已经通过。
