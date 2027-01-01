@@ -15,6 +15,74 @@ MESA_REQUIRED = ['lib/libGL.so', 'lib/libEGL.so', 'lib/libgbm.so', 'lib/libvulka
                  'share/vulkan/icd.d/freedreno_icd.aarch64.json']
 
 
+def pe_ui_languages(data):
+    """Read LANGIDs from embedded PE menus, dialogs and string tables."""
+    if data[:2] != b'MZ':
+        raise ValueError('Expected a Windows PE image')
+    pe = struct.unpack_from('<I', data, 0x3c)[0]
+    if data[pe:pe + 4] != b'PE\0\0':
+        raise ValueError('Missing PE signature')
+    sections = struct.unpack_from('<H', data, pe + 6)[0]
+    opt_size = struct.unpack_from('<H', data, pe + 20)[0]
+    opt = pe + 24
+    magic = struct.unpack_from('<H', data, opt)[0]
+    if magic not in (0x10b, 0x20b):
+        raise ValueError('Unsupported PE optional header')
+    directories = opt + (112 if magic == 0x20b else 96)
+    rva, size = struct.unpack_from('<II', data, directories + 16)
+    if not rva or not size:
+        return set()
+
+    def file_offset(address, length):
+        for index in range(sections):
+            section = opt + opt_size + index * 40
+            _, virtual, raw_size, raw = struct.unpack_from('<IIII', data, section + 8)
+            offset = address - virtual
+            if 0 <= offset and offset + length <= raw_size and raw + offset + length <= len(data):
+                return raw + offset
+        raise ValueError('Unmapped PE resource data')
+
+    base = file_offset(rva, size)
+
+    def entries(offset):
+        if offset + 16 > size:
+            raise ValueError('Invalid PE resource directory')
+        named, ids = struct.unpack_from('<HH', data, base + offset + 12)
+        if offset + 16 + (named + ids) * 8 > size:
+            raise ValueError('Invalid PE resource entries')
+        for index in range(named + ids):
+            yield struct.unpack_from('<II', data, base + offset + 16 + index * 8)
+
+    languages = set()
+    for kind, names in entries(0):
+        if kind not in (4, 5, 6) or not names & 0x80000000:
+            continue
+        for _, translations in entries(names & 0x7fffffff):
+            if not translations & 0x80000000:
+                raise ValueError('Missing PE resource language directory')
+            for language, leaf in entries(translations & 0x7fffffff):
+                if leaf & 0x80000000 or leaf + 16 > size:
+                    raise ValueError('Invalid PE resource leaf')
+                address, length = struct.unpack_from('<II', data, base + leaf)
+                if length:
+                    file_offset(address, length)
+                    languages.add(language)
+    return languages
+
+
+def check_wine_translations(wine):
+    # Wine's .mo catalogs are build inputs to wrc, not installed runtime files.
+    # Check the installed UI resources in both native and WoW64 modules instead.
+    for arch in ('aarch64', 'i386'):
+        for name in ('shell32.dll', 'winecfg.exe'):
+            path = wine / f'lib/wine/{arch}-windows' / name
+            try:
+                if 0x0804 not in pe_ui_languages(path.read_bytes()):
+                    raise ValueError('Missing embedded zh_CN UI resources (LANGID 0x0804)')
+            except (OSError, ValueError, struct.error) as error:
+                raise ValueError(f'{path}: {error}') from error
+
+
 def elf(data):
     if not data.startswith(b'\x7fELF'):
         return None
@@ -103,11 +171,12 @@ def check(root, component='wine'):
                 'lib/wine/aarch64-windows/winepulse.drv', 'lib/wine/i386-windows/winepulse.drv',
                 'lib/wine/aarch64-windows/libarm64ecfex.dll', 'lib/wine/aarch64-windows/libwow64fex.dll',
                 'lib/wine/i386-windows/ntdll.dll', 'share/wine/wine.inf',
-                'share/locale/zh_CN/LC_MESSAGES/wine.mo', 'share/wine/nls/locale.nls',
+                'share/wine/nls/locale.nls',
                 'share/wine/fonts/tahoma.ttf']
     for name in required:
         if not (wine / name).is_file():
             raise ValueError('Missing Wine component: ' + name)
+    check_wine_translations(wine)
     for arch, machine in [('aarch64', 0xaa64), ('i386', 0x14c)]:
         data = (wine / f'lib/wine/{arch}-windows/ntdll.dll').read_bytes()
         offset = struct.unpack_from('<I', data, 0x3c)[0]

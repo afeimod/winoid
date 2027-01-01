@@ -52,7 +52,68 @@ def install_licenses(work, custom=''):
                     function + '\ninstall_license'], env=environment, check=True)
 
 
+def translated_pe(pe32=False, languages=(0x0409, 0x0804), resource_type=6):
+    """A PE resource tree whose file offsets differ from its virtual addresses."""
+    data = bytearray(1024)
+    data[:2] = b'MZ'
+    struct.pack_into('<I', data, 0x3c, 0x80)
+    data[0x80:0x84] = b'PE\0\0'
+    opt_size = 224 if pe32 else 240
+    struct.pack_into('<HH', data, 0x84, 0x14c if pe32 else 0xaa64, 1)
+    struct.pack_into('<H', data, 0x94, opt_size)
+    struct.pack_into('<H', data, 0x98, 0x10b if pe32 else 0x20b)
+    directories = 0x98 + (96 if pe32 else 112)
+    struct.pack_into('<II', data, directories + 16, 0x3000, 512)
+    section = 0x98 + opt_size
+    struct.pack_into('<IIII', data, section + 8, 512, 0x3000, 512, 512)
+    for offset, count in [(0, 1), (24, 1), (48, len(languages))]:
+        struct.pack_into('<HH', data, 512 + offset + 12, 0, count)
+    struct.pack_into('<II', data, 528, resource_type, 0x80000018)
+    struct.pack_into('<II', data, 552, 1, 0x80000030)
+    for index, language in enumerate(languages):
+        leaf = 64 + len(languages) * 8 + index * 16
+        struct.pack_into('<II', data, 576 + index * 8, language, leaf)
+        struct.pack_into('<IIII', data, 512 + leaf, 0x3100, 4, 0, 0)
+    data[768:772] = b'UI!!'
+    return bytes(data)
+
+
 class BionicBuildTest(unittest.TestCase):
+    def test_embedded_ui_languages_in_pe32_and_pe32plus(self):
+        for pe32 in (False, True):
+            for kind in (4, 5, 6):
+                with self.subTest(pe32=pe32, resource_type=kind):
+                    self.assertEqual({0x0409, 0x0804}, check.pe_ui_languages(
+                        translated_pe(pe32=pe32, resource_type=kind)))
+        # A translated version-info record alone does not prove UI translation.
+        self.assertEqual(set(), check.pe_ui_languages(translated_pe(resource_type=16)))
+
+    def test_embedded_wine_translations_do_not_require_installed_mo_catalogs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            wine = Path(temporary)
+            for arch in ('aarch64', 'i386'):
+                for name in ('shell32.dll', 'winecfg.exe'):
+                    path = wine / f'lib/wine/{arch}-windows' / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(translated_pe(pe32=arch == 'i386'))
+            check.check_wine_translations(wine)
+            self.assertFalse((wine / 'share/locale').exists())
+            path.write_bytes(translated_pe(pe32=True, languages=(0x0409,)))
+            with self.assertRaisesRegex(ValueError, 'winecfg.exe.*zh_CN'):
+                check.check_wine_translations(wine)
+            path.unlink()
+            with self.assertRaisesRegex(ValueError, 'winecfg.exe'):
+                check.check_wine_translations(wine)
+
+    def test_invalid_pe_resource_directories_and_payloads_are_rejected(self):
+        for field, value in [(528 + 4, 0xffffffff), (576 + 4, 0x80000000),
+                             (592, 0x9000), (592 + 4, 0x10000)]:
+            data = bytearray(translated_pe())
+            struct.pack_into('<I', data, field, value)
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(ValueError):
+                    check.pe_ui_languages(bytes(data))
+
     def test_native_flock_keeps_the_shells_lock_after_the_helper_exits(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

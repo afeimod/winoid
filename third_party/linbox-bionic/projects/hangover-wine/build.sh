@@ -1489,16 +1489,10 @@ backend=native
 EOF
   fi
 
-  # v3.2.1（用户问题 4）：界面翻译可见性 —— make install 在 msgfmt 缺失时
-  # 会静默跳过 .mo 安装（wine --enable-nls，LOCALEDIR = 安装目录内
-  # share/locale）。此处把 zh_CN 翻译是否存在直接亮在 CI 日志；缺失时
-  # App 侧 WineLocaleSupport 会从 APK assets 兜底安装（zh_CN/zh_TW/ja/ko），
-  # 新包自带则不覆盖。
-  if [[ -f "${_wineDir}/share/locale/zh_CN/LC_MESSAGES/wine.mo" ]]; then
-    echo "wine 界面翻译已随包安装（zh_CN/wine.mo 存在）"
-  else
-    echo "提示: ${_wineDir}/share/locale/zh_CN/LC_MESSAGES/wine.mo 缺失（CI 缺 msgfmt 时 make install 静默跳过）—— App 侧 WineLocaleSupport 将从 APK assets 兜底安装"
-  fi
+  # Wine 的 po/*.mo 是 wrc 的构建输入，翻译嵌入 PE 的菜单/对话框/字符串
+  # 资源；make install 不安装 share/locale/*/LC_MESSAGES/wine.mo。
+  # Winoid 的 check-bionic.py 检查两种 PE 架构中的 zh_CN 资源。
+  echo "Wine 界面翻译随 PE 资源安装；独立 wine.mo 不属于运行时安装文件"
 
   # FEX/box64 仿真器 DLL 注入（v3.1.4）：arm64ec 形态跑 x86_64/i386
   # Windows 程序靠仿真器 DLL（Hangover 架构：只仿真应用本身，win32

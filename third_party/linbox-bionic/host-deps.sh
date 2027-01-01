@@ -178,9 +178,9 @@ if [[ -f /etc/os-release ]]; then
     # 所以一直没有中文"，对齐参考 yml 的"设置中文语言环境"步骤）：
     # language-pack-zh-hans 是 Ubuntu 专属包名（Debian 无此包），
     # 探测存在才装，避免非 Ubuntu 环境直接失败；随后生成 zh_CN.UTF-8
-    # locale —— wine 的 --enable-nls 构建（msgfmt 编译 po/zh_CN.po →
-    # share/locale/zh_CN/LC_MESSAGES/wine.mo）在中文 locale 环境下
-    # 产出完整翻译，rootfs-locale 的 localedef 也依赖 locales 包
+    # locale —— Wine 的 msgfmt 编译 po/zh_CN.po，wrc 再将翻译嵌入 PE
+    # 资源，不安装独立 wine.mo；生成翻译不依赖构建机当前语言。
+    # rootfs-locale 的 localedef 也依赖 locales 包
     # （已在 debianPkgs）。任一步失败不阻断（仅影响中文）。
     if apt-cache show language-pack-zh-hans >/dev/null 2>&1; then
       apt install -y language-pack-zh-hans \

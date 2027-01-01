@@ -15,7 +15,9 @@ DX9 示例目录存在时一并打包。GitHub Actions 的完整使用步骤见
 ../../docs/BIONIC_ACTIONS.md。
 
 构建校验 Android ELF 解释器、动态依赖闭包、ARM64X CHPE、i386 模块、FEX PE、
-音频模块与中文翻译。旧的 Ubuntu glibc Wine 安装树不能作为此入口的输入。
+音频模块与中文翻译（aarch64/i386 的 shell32.dll、winecfg.exe 内嵌 zh_CN
+资源；po/*.mo 仅是构建输入，不要求运行时安装独立 wine.mo）。
+旧的 Ubuntu glibc Wine 安装树不能作为此入口的输入。
 
 配套 APK 0.7.38 直接执行显式声明 libc=bionic 的 X11 APE，安装参考 Bionic
 依赖目录，不依赖 Ubuntu/PRoot。运行库以摘要验证，前缀与旧 glibc 包分开保存。
