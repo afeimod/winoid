@@ -64,6 +64,22 @@ class LinuxRuntimeImageTest {
         assertEquals("keep", keep.readText())
     }
 
+    @Test fun deletingWinePrefixDoesNotFollowDriveMappingsOrToolsLink() {
+        val prefix = temp.newFolder("wine-prefix")
+        val downloads = temp.newFolder("Download")
+        val exagear = temp.newFolder("exagear")
+        val tools = temp.newFolder("ape-tools")
+        for (directory in listOf(downloads, exagear, tools)) File(directory, "keep.dat").writeText("user data")
+        val devices = File(prefix, "dosdevices").apply { mkdirs() }
+        Files.createSymbolicLink(File(devices, "d:").toPath(), downloads.toPath())
+        Files.createSymbolicLink(File(devices, "e:").toPath(), exagear.toPath())
+        val driveC = File(prefix, "drive_c").apply { mkdirs() }
+        Files.createSymbolicLink(File(driveC, "Winoid-Tools").toPath(), tools.toPath())
+        LinuxRuntimeImage.deleteTree(prefix)
+        assertFalse(prefix.exists())
+        for (directory in listOf(downloads, exagear, tools)) assertEquals("user data", File(directory, "keep.dat").readText())
+    }
+
     @Test fun deniedAndUnsupportedHardLinksBecomeExecutableCopies() {
         for (unsupported in listOf(false, true)) {
             val binary = TarArchiveEntry("usr/bin/perl").apply { mode = 493 }

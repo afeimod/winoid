@@ -126,13 +126,13 @@ test('driver manager installs, selects and tests the selected custom Vulkan driv
   });
   const panel=page.locator('.gpu-driver-panel');
   await expect(panel.getByRole('button',{name:'Use selected driver',exact:true})).toBeDisabled();
-  await expect(panel.getByRole('status')).toHaveText('libadrenotools is ready');
+  await expect(panel.getByRole('status')).toHaveText('Driver manager ready');
   await panel.getByRole('button',{name:'Install driver package…',exact:true}).click();
   await expect(panel.getByRole('status')).toHaveText('Driver installed and selected');
   await expect(panel.locator('select')).toHaveValue('driver1');
   await panel.getByRole('button',{name:'Test selected driver',exact:true}).click();
   await expect(panel.locator('pre')).toContainText('WINOID_GPU_CUSTOM_DRIVER_MAPPED=1');
-  await expect(panel.getByRole('status')).toContainText('Game OpenGL 3.3 draw test passed');
+  await expect(panel.getByRole('status')).toContainText('Bionic OpenGL 3.3 draw test passed');
   await panel.getByRole('button',{name:'Use selected driver',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>window.driverApplied)).toBe(true);
   expect(await page.evaluate(()=>driverCalls)).toEqual([
@@ -163,14 +163,15 @@ test('bundled wrapper is selectable before any import and is applied explicitly'
   expect(await page.evaluate(()=>driverCalls.at(-1))).toEqual({type:'arm64Runtime',action:'selectDriver',driverId:'builtin1'});
 });
 
-test('missing adrenotools libraries disable install and never claim a working loader',async({page})=>{
+test('missing Bionic probe libraries do not block Wine driver installation',async({page})=>{
   await page.evaluate(()=>{
     XP.nativeAvailable=true;
     XP.browserRequest=async()=>({gpuDriver:{adrenotoolsReady:false,drivers:[],missingLibraries:['libmain_hook.so']}});
     XP.openGpuDrivers();
   });
   const panel=page.locator('.gpu-driver-panel');
-  await expect(panel.getByRole('status')).toContainText('Custom driver loader unavailable');
+  await expect(panel.getByRole('status')).toContainText('Bionic test components unavailable');
   await expect(panel.locator('pre')).toContainText('libmain_hook.so');
-  await expect(panel.getByRole('button',{name:'Install driver package…',exact:true})).toBeDisabled();
+  await expect(panel.getByRole('button',{name:'Install driver package…',exact:true})).toBeEnabled();
+  await expect(panel.getByRole('button',{name:'Test selected driver',exact:true})).toBeDisabled();
 });

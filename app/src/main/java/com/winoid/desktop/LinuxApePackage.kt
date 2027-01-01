@@ -6,7 +6,8 @@ import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 internal data class LinuxApeConfig(val entry: String, val args: List<String>, val display: String,
-    val renderer: String, val sha256: String, val size: Long, val unpackedSize: Long) {
+    val renderer: String, val sha256: String, val size: Long, val unpackedSize: Long, val nativeTexture: Boolean = false,
+    val displayChoice: Boolean = false, val directMesa: Boolean = false, val bionic: Boolean = false) {
     companion object {
         fun parse(value: JSONObject): LinuxApeConfig {
             require(value.optString("type") == "linux-arm64" && value.optString("resource") == "linux.zip") { "linux_wrong_package" }
@@ -18,15 +19,41 @@ internal data class LinuxApeConfig(val entry: String, val args: List<String>, va
             } ?: emptyList()
             require(args.sumOf { it.length } <= 8192)
             val display = value.optString("display", "x11")
+            val libc = value.optString("libc", "glibc")
+            require(libc in listOf("glibc", "bionic")) { "linux_wrong_package" }
+            val bionic = libc == "bionic"
+            require(!bionic || display == "x11" && !value.has("presentation") && !value.has("gpuTransport")) { "linux_wrong_package" }
             val renderer = value.optString("renderer", "android")
-            require(display in listOf("x11", "terminal") && renderer in listOf("android", "android-compat", "zink", "software"))
+            val presentation = value.optString("presentation")
+            val nativeTexture = presentation == "native-texture" && display == "terminal"
+            val displayChoice = presentation == "x11-or-native" && display == "x11"
+            val transport = value.optString("gpuTransport")
+            require(!value.has("gpuTransport") || displayChoice && transport in listOf("direct", "virpipe")) { "linux_wrong_package" }
+            require(display in listOf("x11", "terminal"))
+            require(!value.has("presentation") || nativeTexture || displayChoice) { "linux_wrong_package" }
+            require(renderer in listOf("android", "android-compat", "zink", "software") ||
+                ((bionic || nativeTexture || displayChoice) && (renderer == "auto" || MinecraftRendererConfig.usesBionic(renderer))))
             val hash = value.getString("sha256")
             val size = value.getLong("size"); val unpacked = value.getLong("unpackedSize")
             require(hash.matches(Regex("[a-f0-9]{64}")) && size in 1..9007199254740991L && unpacked in 1..9007199254740991L)
-            return LinuxApeConfig(entry, args, display, renderer, hash, size, unpacked)
+            return LinuxApeConfig(entry, args, display, renderer, hash, size, unpacked, nativeTexture, displayChoice, transport == "direct", bionic)
         }
         fun safePath(path: String) = path.isNotEmpty() && !path.startsWith('/') && !path.contains('\\') &&
             !path.contains('\u0000') && path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+    }
+
+    fun selectDisplay(mode: String?): LinuxApeConfig {
+        require(mode == null || (displayChoice && mode in listOf("x11", "native"))) { "linux_invalid_display" }
+        return if (mode == "native") copy(display = "terminal", nativeTexture = true) else this
+    }
+
+    fun gpuCandidates(): List<String> = when {
+        directMesa && renderer == "auto" -> listOf("zink", "android")
+        displayChoice && renderer == "auto" -> listOf("android", "zink", "gles-system", "zink-system")
+        renderer == "auto" -> listOf("gles-system", "zink-system")
+        displayChoice && MinecraftRendererConfig.usesGpu(renderer) -> listOf(renderer)
+        MinecraftRendererConfig.usesBionic(renderer) -> listOf(renderer)
+        else -> emptyList()
     }
 }
 

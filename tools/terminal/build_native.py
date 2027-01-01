@@ -68,5 +68,6 @@ for abi in a.abis.split(','):
     subprocess.run(common + flags + ['-fPIE', '-pie', str(source/'linbox_reprefix.c'), '-o', str(dest/'liblinbox_reprefix.so')], check=True)
     subprocess.run(common + flags + ['-fPIC', '-shared', str(ROOT/'app/src/main/cpp/gles/renderer.c'), '-o', str(dest/'libwinoid_gles.so'), '-lEGL', '-lGLESv2', '-landroid', '-llog'], check=True)
     subprocess.run(common + flags + ['-fPIE', '-pie', str(ROOT/'app/src/main/cpp/gles/arm64-runner.c'), '-o', str(dest/'libwinoid_arm64_runner.so')], check=True)
+    subprocess.run(common + flags + ['-fPIE', '-pie', str(ROOT/'app/src/main/cpp/gles/wine-flock.c'), '-o', str(dest/'libwinoid_wine_flock.so')], check=True)
     print(f'{abi}: PTY, ARM64 launcher and GLES renderer built', flush=True)
 print(f'NDK={ndk}; host={platform.machine()}; compiler={common[0]}; output={output}')

@@ -280,12 +280,23 @@ object X11FitClient {
     // ============================================================
     private fun loop() {
         var conn: XConn? = null
+        var lastScreenW = 0
+        var lastScreenH = 0
 
         while (running) {
             try {
                 val sw = screenW
                 val sh = screenH
                 if (sw < 160 || sh < 120) { sleep(POLL_MS); continue }
+                if (X11ResolutionLink.windowStretch && !X11ResolutionLink.exactFromRunner &&
+                    (sw != lastScreenW || sh != lastScreenH)) {
+                    // A host-window resize is a new target, not a game fighting
+                    // the previous target. Keep following after repeated drags.
+                    pinFights = 0
+                    gaveUp = false
+                }
+                lastScreenW = sw
+                lastScreenH = sh
 
                 if (conn == null || !conn.alive()) {
                     runCatching { conn?.close() }

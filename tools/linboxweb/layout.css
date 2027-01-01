@@ -1,0 +1,19 @@
+body {font-family:'DejaVu Sans','Noto Sans CJK SC',sans-serif}
+#urlBar, #tabBar {min-width:0}
+#custom-titlebar {border-radius:0}
+#tabBar {scrollbar-width:none}
+#tabBar::-webkit-scrollbar, #bookmarkBar::-webkit-scrollbar {display:none}
+.tab {min-width:96px; width:15vw; padding:0 8px}
+.tab:not(.active) {background:#bcc6f2}
+.tab .close {opacity:.85}
+#newTab {flex-shrink:0}
+#content iframe, #content webview {border:0;display:flex; height:100%; width:100%}
+#content iframe[hidden], #content webview[hidden] {display:none}
+#bookmarkBar {min-height:31px}
+#bookmarkBar small {color:#52617b;white-space:nowrap}
+#navGo {color:#fff!important;background:#4054bf!important}
+@media(max-width:600px){#appTitle{display:none} #controlBar{gap:3px;padding:0 4px} #urlBar{margin:0;padding:0 7px} #custom-titlebar{padding:0 4px}}
+
+/* Window controls are owned by the surrounding Winoid desktop. */
+#custom-titlebar .window-controls{display:none}
+#custom-titlebar{-webkit-app-region:no-drag}

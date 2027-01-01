@@ -84,6 +84,65 @@ class RunnerTest(unittest.TestCase):
         self.assertIn(str(x11) + ':/tmp/.X11-unix', data['args'])
         self.assertIn('DISPLAY=:13', data['args'])
 
+    def test_posix_shared_memory_and_machine_identity_are_private_and_persistent(self):
+        args = self.run_command(['run', str(self.app / 'start.sh')])['args']
+        self.assertLess(args.index('/dev'), args.index(str(self.root / 'shm') + ':/dev/shm'))
+        machine_id = self.root / 'machine-id'
+        identity = machine_id.read_text()
+        self.assertRegex(identity, r'^[0-9a-f]{32}\n$')
+        self.assertNotEqual(identity.strip(), '0' * 32)
+        self.assertEqual(0o600, machine_id.stat().st_mode & 0o777)
+        self.assertEqual(0o700, (self.root / 'shm').stat().st_mode & 0o777)
+        self.assertIn(str(machine_id) + ':/etc/machine-id', args)
+        self.assertIn(str(machine_id) + ':/var/lib/dbus/machine-id', args)
+        self.run_command(['run', str(self.app / 'start.sh')])
+        self.assertEqual(identity, machine_id.read_text())
+        machine_id.write_text('uninitialized\n')
+        self.run_command(['run', str(self.app / 'start.sh')])
+        self.assertRegex(machine_id.read_text(), r'^[0-9a-f]{32}\n$')
+
+    def test_wine_global_resources_and_launch_snapshot_are_mapped_together(self):
+        global_root = self.root / 'wine-global'
+        global_root.mkdir()
+        self.env['WINOID_WINE_GLOBAL_HOST'] = str(global_root)
+        args = self.run_command(['run', str(self.app / 'start.sh')])['args']
+        self.assertIn(str(global_root) + ':/opt/winoid/wine-global', args)
+        self.assertIn('WINOID_WINE_GLOBAL=/opt/winoid/wine-global', args)
+        self.assertIn('WINOID_WINE_CONFIG=/run/winoid-gpu/wine-global.conf', args)
+        self.assertIn('WINEESYNC=0', args)
+        self.assertIn('WINEFSYNC=0', args)
+        self.assertTrue(next(arg for arg in args if arg.startswith('PATH=')).startswith('PATH=/app/.winoid-wine/bin:'))
+        self.env.pop('WINOID_WINE_GLOBAL_HOST')
+        args = self.run_command(['run', str(self.app / 'start.sh')])['args']
+        self.assertFalse(any(arg.startswith('WINOID_WINE_') for arg in args))
+        self.assertNotIn('/app/.winoid-wine/bin', next(arg for arg in args if arg.startswith('PATH=')))
+
+    def test_wine_desktop_size_survives_guest_environment_reset(self):
+        self.env['WINOID_WINE_DESKTOP'] = '1600x900'
+        args = self.run_command(['run', str(self.app / 'start.sh')])['args']
+        self.assertIn('WINOID_WINE_DESKTOP=1600x900', args)
+
+    def test_wine_audio_port_survives_guest_reset_and_rejects_invalid_ports(self):
+        self.env['WINOID_WINE_AUDIO_PORT'] = '42853'
+        args = self.run_command(['run', str(self.app / 'start.sh')])['args']
+        self.assertIn('WINOID_WINE_AUDIO_PORT=42853', args)
+        for value in ['0', '1023', '65536', '4713;id', '4713x']:
+            self.record.unlink(missing_ok=True)
+            self.env['WINOID_WINE_AUDIO_PORT'] = value
+            self.run_command(['run', str(self.app / 'start.sh')], 1)
+            self.assertFalse(self.record.exists())
+
+    def test_wine_shared_drives_are_binds_outside_the_prefix(self):
+        global_root = self.root / 'wine-global'; global_root.mkdir()
+        downloads = self.root / 'Download'; downloads.mkdir()
+        exagear = self.root / 'exagear'; exagear.mkdir()
+        self.env.update(WINOID_WINE_GLOBAL_HOST=str(global_root), WINOID_WINE_DOWNLOAD_HOST=str(downloads), WINOID_WINE_EXAGEAR_HOST=str(exagear))
+        args = self.run_command(['run', str(self.app / 'start.sh')])['args']
+        self.assertIn(str(downloads) + ':/mnt/Download', args)
+        self.assertIn(str(exagear) + ':/mnt/exagear', args)
+        self.assertIn('WINOID_WINE_DOWNLOAD=/mnt/Download', args)
+        self.assertIn('WINOID_WINE_EXAGEAR=/mnt/exagear', args)
+
     def test_shell_and_program_inside_rootfs_use_guest_paths(self):
         data = self.run_command(['shell'])
         self.assertEqual(['/bin/bash', '--login'], data['args'][-2:])
@@ -120,6 +179,54 @@ class RunnerTest(unittest.TestCase):
         self.assertIn('VK_DRIVER_FILES=/opt/winoid/graphics/mesa/freedreno_icd.aarch64.json', data['args'])
         self.assertFalse(any(arg.startswith('VTEST_') for arg in data['args']))
         self.assertNotIn('LIBGL_ALWAYS_SOFTWARE=1', data['args'])
+
+    def test_virpipe_modes_do_not_inject_direct_or_cpu_drivers(self):
+        for mode in ('gles-system', 'zink-system', 'zink-custom'):
+            self.env['WINOID_LINUX_RENDERER'] = mode
+            args = self.run_command(['run', str(self.app / 'start.sh')])['args']
+            self.assertIn('WINOID_LINUX_RENDERER=' + mode, args)
+            self.assertIn('GALLIUM_DRIVER=virpipe', args)
+            self.assertIn('VTEST_SOCKET_NAME=/run/winoid-gpu/gpu.sock', args)
+            self.assertIn(str(self.session) + ':/run/winoid-gpu', args)
+            self.assertNotIn('GALLIUM_DRIVER=llvmpipe', args)
+            self.assertFalse(any(s.startswith(('MESA_LOADER_DRIVER_OVERRIDE=', 'VK_DRIVER_FILES=')) for s in args))
+
+    def test_explicit_direct_transport_does_not_convert_system_or_custom_drivers(self):
+        driver = self.root / 'driver'
+        driver.mkdir()
+        for mode in ('gles-system', 'zink-system', 'zink-custom'):
+            self.env.update(WINOID_LINUX_RENDERER=mode, WINOID_LINUX_GPU_TRANSPORT='direct',
+                            WINOID_WINE_DRIVER_HOST=str(driver))
+            args = self.run_command(['run', str(self.app / 'start.sh')])['args']
+            self.assertIn('WINOID_LINUX_RENDERER=' + mode, args)
+            self.assertIn('WINOID_LINUX_GPU_TRANSPORT=direct', args)
+            self.assertIn(str(driver) + ':/opt/winoid/wine-driver', args)
+            self.assertFalse(any(arg.startswith(('VTEST_', 'VK_DRIVER_FILES=', 'VK_ICD_FILENAMES=')) for arg in args))
+            self.assertNotIn('GALLIUM_DRIVER=virpipe', args)
+            self.assertNotIn('GALLIUM_DRIVER=llvmpipe', args)
+            if mode != 'gles-system':
+                self.assertIn('GALLIUM_DRIVER=zink', args)
+
+    def test_mesa_virpipe_transport_is_separate_from_presentation(self):
+        x11 = self.root / 'x11'
+        x11.mkdir()
+        self.env['WINOID_LINUX_GPU_TRANSPORT'] = 'virpipe'
+        for presentation, mode in [('x11', 'android'), ('native', 'zink')]:
+            self.env.update(WINOID_LINUX_RENDERER=mode, WINOID_LINUX_PRESENTATION=presentation)
+            if presentation == 'x11':
+                self.env['WINOID_LINUX_X11_SOCKET_DIR'] = str(x11)
+                launch_args = []
+            else:
+                self.env.pop('WINOID_LINUX_X11_SOCKET_DIR')
+                launch_args = ['1000', '700']
+            args = self.run_command(['run', str(self.app / 'start.sh'), *launch_args])['args']
+            self.assertIn('WINOID_LINUX_PRESENTATION=' + presentation, args)
+            self.assertIn('WINOID_LINUX_RENDERER=' + mode, args)
+            self.assertIn('GALLIUM_DRIVER=virpipe', args)
+            self.assertIn('VTEST_SOCKET_NAME=/run/winoid-gpu/gpu.sock', args)
+            self.assertEqual(presentation == 'x11', str(x11) + ':/tmp/.X11-unix' in args)
+            self.assertEqual(['/app/start.sh', *launch_args], args[-1-len(launch_args):])
+            self.assertFalse(any(s.startswith(('MESA_GL_VERSION_OVERRIDE=', 'MESA_LOADER_DRIVER_OVERRIDE=', 'VK_DRIVER_FILES=')) for s in args))
 
     def test_cancellation_ends_the_program(self):
         self.env.update(WINOID_LINUX_RENDERER='android', WINOID_WAIT='1')

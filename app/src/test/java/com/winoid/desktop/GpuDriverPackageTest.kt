@@ -4,6 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -96,10 +97,12 @@ class GpuDriverPackageTest {
         catch(e: IllegalArgumentException) { assertEquals("gpu_driver_invalid_path",e.message) }
         assertFalse(dest.exists()); assertFalse(java.io.File(dest.parentFile,"escape.so").exists())
     }
-    @Test fun rejectsGlibcDriver() = withDestination { dest ->
-        try { GpuDriverPackage.extract(ByteArrayInputStream(archive("meta.json" to metadata(),"vulkan.custom.so" to elf(true))),dest,30); fail() }
-        catch(e: IllegalArgumentException) { assertEquals("gpu_driver_bionic_required",e.message) }
-        assertFalse(dest.exists())
+    @Test fun preservesGlibcDriverForDirectWineWithoutLoadingItIntoBionic() = withDestination { dest ->
+        val original=elf(true)
+        val result=GpuDriverPackage.extract(ByteArrayInputStream(archive("meta.json" to metadata(),"vulkan.custom.so" to original)),dest,30)
+        assertEquals("glibc",result.loader)
+        assertArrayEquals(original,File(dest,"vulkan.custom.so").readBytes())
+        assertThrows(IllegalArgumentException::class.java) { GpuDriverPackage.validateElf(original) }
     }
     @Test fun rejectsDriverRequiringNewerAndroid() = withDestination { dest ->
         try { GpuDriverPackage.extract(ByteArrayInputStream(archive("meta.json" to metadata(35),"vulkan.custom.so" to elf())),dest,30); fail() }

@@ -30,10 +30,10 @@
       session_not_found: t('Linux 会话已结束，请关闭此窗口后重新打开。', 'The Linux session has ended. Close and reopen this window.')
     })[code] || t('Linux 操作未完成：', 'Linux action incomplete: ') + code;
   }
-  function open(kind = 'terminal') {
+  function open(kind = 'terminal', size) {
     if (!Object.hasOwn(definitions, kind)) throw new TypeError('Unknown Linux surface kind');
     const prior = controllers.get(kind);
-    if (prior) { prior.win.focus(); return prior.win; }
+    if (prior) { if(size)prior.win.setContentSize(size.width,size.height);prior.win.focus(); return prior.win; }
     const def = definitions[kind], root = E('div', 'linux-app'), slot = E('div', 'linux-viewport xp-native-viewport');
     root.dataset.linuxKind = kind;
     slot.tabIndex = 0; slot.setAttribute('aria-label', def.title());
@@ -351,6 +351,7 @@
       if (!win.el.isConnected) { destroy(); return; }
       layout(); flushMove(); frame = requestAnimationFrame(tick);
     }
+    if(size)win.setContentSize(size.width,size.height);
     present('starting', description.textContent);
     frame = requestAnimationFrame(tick); win.ready = start();
     return win;

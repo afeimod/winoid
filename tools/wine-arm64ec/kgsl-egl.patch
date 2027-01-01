@@ -1,0 +1,173 @@
+--- a/dlls/winex11.drv/opengl.c
++++ b/dlls/winex11.drv/opengl.c
+@@ -216,6 +216,7 @@
+ static struct glx_pixel_format *pixel_formats;
+ static int nb_pixel_formats, nb_onscreen_formats;
+ static const struct egl_platform *egl;
++static BOOL kgsl_pbuffer;
+ static BOOL (*p_egl_describe_pixel_format)( int format, struct wgl_pixel_format *pf );
+ 
+ /* Selects the preferred GLX swap control method for use by wglSwapIntervalEXT */
+@@ -466,8 +467,9 @@
+ 
+ static void x11drv_init_egl_platform( struct egl_platform *platform )
+ {
+-    platform->type = EGL_PLATFORM_X11_KHR;
+-    platform->native_display = gdi_display;
++    kgsl_pbuffer = !!getenv( "WINOID_WINE_PBUFFER" );
++    platform->type = kgsl_pbuffer ? EGL_PLATFORM_SURFACELESS_MESA : EGL_PLATFORM_X11_KHR;
++    platform->native_display = kgsl_pbuffer ? NULL : gdi_display;
+     egl = platform;
+ }
+ 
+@@ -490,6 +492,7 @@
+         XVisualInfo *visuals;
+         int count;
+ 
++        if (kgsl_pbuffer) { *visual = default_visual; return TRUE; }
+         memset( visual, 0, sizeof(*visual) );
+         funcs->p_eglGetConfigAttrib( egl->display, config, EGL_NATIVE_VISUAL_ID, (EGLint *)&visual->visualid );
+         if (!(visuals = XGetVisualInfo( gdi_display, VisualIDMask, visual, &count ))) return FALSE;
+@@ -519,6 +522,101 @@
+     }
+ 
+     return TRUE;
++}
++
++/* KGSL has a surfaceless EGL display but Xvfb has no DRI drawable.
++ * Keep rendering on the application's EGL context. Copy only the completed
++ * client area to the same X11 window that Wine uses for composition. */
++static EGLSurface create_kgsl_surface( struct gl_drawable *gl, Window window )
++{
++    RECT rect;
++    EGLint attrs[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
++    HWND hwnd = gl->base.client->hwnd;
++    if (!NtUserGetClientRect( hwnd, &rect, NtUserGetDpiForWindow( hwnd ) )) return EGL_NO_SURFACE;
++    attrs[1] = max( 1, rect.right );
++    attrs[3] = max( 1, rect.bottom );
++    gl->drawable = window;
++    return funcs->p_eglCreatePbufferSurface( egl->display, egl_config_for_format( gl->base.format ), attrs );
++}
++
++static void resize_kgsl_surface( struct gl_drawable *gl )
++{
++    EGLSurface surface = gl->base.surface, next;
++    HWND hwnd = gl->base.client->hwnd;
++    EGLint width, height;
++    RECT rect;
++    if (funcs->p_eglGetCurrentSurface( EGL_DRAW ) != surface || funcs->p_eglGetCurrentSurface( EGL_READ ) != surface) return;
++    if (!NtUserGetClientRect( hwnd, &rect, NtUserGetDpiForWindow( hwnd ) ) || !rect.right || !rect.bottom) return;
++    if (!funcs->p_eglQuerySurface( egl->display, surface, EGL_WIDTH, &width ) ||
++        !funcs->p_eglQuerySurface( egl->display, surface, EGL_HEIGHT, &height )) return;
++    if (rect.right == width && rect.bottom == height) return;
++    if (!(next = create_kgsl_surface( gl, gl->drawable ))) return;
++    if (!funcs->p_eglMakeCurrent( egl->display, next, next, funcs->p_eglGetCurrentContext() ))
++        funcs->p_eglDestroySurface( egl->display, next );
++    else
++    {
++        gl->base.surface = next;
++        funcs->p_eglDestroySurface( egl->display, surface );
++    }
++}
++
++static BOOL present_kgsl_surface( struct gl_drawable *gl )
++{
++    static const GLenum pack[] = {GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
++    GLint saved[ARRAY_SIZE(pack)], pbo, fbo, buffer;
++    PFN_glBindBuffer bind_buffer = (PFN_glBindBuffer)funcs->p_eglGetProcAddress( "glBindBuffer" );
++    EGLint w, h;
++    XImage *image;
++    GC gc;
++    char *row;
++
++    if (!bind_buffer || funcs->p_eglGetCurrentSurface( EGL_READ ) != gl->base.surface) return FALSE;
++    if (!funcs->p_eglQuerySurface( egl->display, gl->base.surface, EGL_WIDTH, &w ) ||
++        !funcs->p_eglQuerySurface( egl->display, gl->base.surface, EGL_HEIGHT, &h ) || w < 1 || h < 1) return FALSE;
++    if (!(image = XCreateImage( gdi_display, default_visual.visual, default_visual.depth, ZPixmap, 0,
++                                NULL, w, h, 32, 0 ))) return FALSE;
++    if (image->bits_per_pixel != 32 || image->bytes_per_line != w * 4 ||
++        !(image->data = malloc( (size_t)image->bytes_per_line * (h + 1) )))
++    {
++        XDestroyImage( image );
++        return FALSE;
++    }
++    /* The caller can leave a custom framebuffer or pixel pack buffer bound. */
++    funcs->p_glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &fbo );
++    funcs->p_glGetIntegerv( GL_PIXEL_PACK_BUFFER_BINDING, &pbo );
++    if (fbo) funcs->p_glBindFramebuffer( GL_READ_FRAMEBUFFER, 0 );
++    if (pbo) bind_buffer( GL_PIXEL_PACK_BUFFER, 0 );
++    funcs->p_glGetIntegerv( GL_READ_BUFFER, &buffer );
++    funcs->p_glReadBuffer( GL_FRONT );
++    for (unsigned int i = 0; i < ARRAY_SIZE(pack); ++i)
++    {
++        funcs->p_glGetIntegerv( pack[i], saved + i );
++        funcs->p_glPixelStorei( pack[i], i ? 0 : 4 );
++    }
++    funcs->p_glReadPixels( 0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, image->data );
++    for (unsigned int i = 0; i < ARRAY_SIZE(pack); ++i) funcs->p_glPixelStorei( pack[i], saved[i] );
++    funcs->p_glReadBuffer( buffer );
++    if (pbo) bind_buffer( GL_PIXEL_PACK_BUFFER, pbo );
++    if (fbo) funcs->p_glBindFramebuffer( GL_READ_FRAMEBUFFER, fbo );
++
++    row = image->data + (size_t)h * image->bytes_per_line;
++    for (int y = 0; y < h / 2; y++)
++    {
++        char *a = image->data + (size_t)y * image->bytes_per_line;
++        char *b = image->data + (size_t)(h - y - 1) * image->bytes_per_line;
++        memcpy( row, a, image->bytes_per_line );
++        memcpy( a, b, image->bytes_per_line );
++        memcpy( b, row, image->bytes_per_line );
++    }
++    gc = XCreateGC( gdi_display, gl->drawable, 0, NULL );
++    if (gc)
++    {
++        XPutImage( gdi_display, gl->drawable, gc, image, 0, 0, 0, 0, w, h );
++        XFreeGC( gdi_display, gc );
++        XFlush( gdi_display );
++    }
++    XDestroyImage( image );
++    return !!gc;
+ }
+ 
+ static BOOL x11drv_egl_surface_create( HWND hwnd, int format, struct opengl_drawable **drawable )
+@@ -538,8 +636,10 @@
+     gl->base.buffer_map[GL_FRONT - GL_FRONT_LEFT] = GL_BACK;
+     gl->base.buffer_map[GL_FRONT_AND_BACK - GL_FRONT_LEFT] = GL_BACK;
+ 
+-    if (!(gl->base.surface = funcs->p_eglCreateWindowSurface( egl->display, egl_config_for_format( format ),
+-                                                              (void *)window, NULL )))
++    if (kgsl_pbuffer) gl->base.surface = create_kgsl_surface( gl, window );
++    else gl->base.surface = funcs->p_eglCreateWindowSurface( egl->display, egl_config_for_format( format ),
++                                                            (void *)window, NULL );
++    if (!gl->base.surface)
+     {
+         opengl_drawable_release( &gl->base );
+         return FALSE;
+@@ -1493,6 +1593,13 @@
+ {
+     TRACE( "%s\n", debugstr_opengl_drawable( base ) );
+ 
++    if (kgsl_pbuffer)
++    {
++        struct gl_drawable *gl = impl_from_opengl_drawable( base );
++        if (flags & GL_FLUSH_UPDATED) resize_kgsl_surface( gl );
++        if ((flags & GL_FLUSH_PRESENT) && present_kgsl_surface( gl )) client_surface_present( base->client );
++        return;
++    }
+     if (flags & GL_FLUSH_INTERVAL) funcs->p_eglSwapInterval( egl->display, abs( base->interval ) );
+     if (!(flags & GL_FLUSH_PRESENT)) return;
+ 
+@@ -1511,7 +1618,12 @@
+ 
+     TRACE( "%s\n", debugstr_opengl_drawable( base ) );
+ 
+-    funcs->p_eglSwapBuffers( egl->display, gl->base.surface );
++    if (kgsl_pbuffer)
++    {
++        if (!present_kgsl_surface( gl )) return FALSE;
++        resize_kgsl_surface( gl );
++    }
++    else funcs->p_eglSwapBuffers( egl->display, gl->base.surface );
+ 
+     if (InterlockedCompareExchange( &base->client->offscreen, 0, 0 ))
+         XFlush( gdi_display );

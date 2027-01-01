@@ -34,6 +34,12 @@ internal object GpuDriverStore {
         require(missingLibraries(context).isEmpty()) { "gpu_driver_loader_missing" }
         return repository(context).selection()
     }
+    @Synchronized fun wineSelection(context: Context): GpuDriverRepository.Selection? = repository(context).selection()
+    @Synchronized fun wineWrapper(context: Context): GpuDriverRepository.Selection {
+        val repository = repository(context)
+        val bundled = JSONObject(context.assets.open("gpu-wrapper/builtin.json").bufferedReader().use { it.readText() })
+        return repository.installedSelection(bundled.getString("archiveSha256").take(32))
+    }
     @Synchronized fun select(context: Context, id: String): JSONObject {
         repository(context).select(id)
         return state(context)

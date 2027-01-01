@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/prctl.h>
+#include <sys/file.h>
 #include <elf.h>
 
 static const char *graphics_keys[] = {
@@ -61,6 +62,30 @@ static void stop(int signal) {
     (void)signal;
     if (running > 0) kill(-(pid_t)running, SIGTERM);
 }
+static int prepare_machine_id(const char *path) {
+    int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    if (flock(fd, LOCK_EX)) { close(fd); return -1; }
+    char id[33]; int valid = pread(fd, id, sizeof(id), 0) == sizeof(id) && id[32] == '\n';
+    int nonzero = 0;
+    for (int i = 0; valid && i < 32; i++) {
+        valid = (id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f');
+        nonzero |= id[i] != '0';
+    }
+    int result = 0;
+    if (!valid || !nonzero) {
+        unsigned char bytes[16];
+        int random = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+        if (random < 0 || read(random, bytes, sizeof(bytes)) != sizeof(bytes)) result = -1;
+        if (random >= 0) close(random);
+        if (!result) {
+            for (int i = 0; i < 16; i++) snprintf(id + 2 * i, 3, "%02x", bytes[i]);
+            id[32] = '\n';
+            if (ftruncate(fd, 0) || pwrite(fd, id, sizeof(id), 0) != sizeof(id)) result = -1;
+        }
+    }
+    close(fd); return result;
+}
 int main(int argc, char **argv) {
     if (argc < 2 || !strcmp(argv[1], "help")) {
         puts("winoid-arm64 shell [bash arguments]\nwinoid-arm64 run /absolute/linux-program-or-script [arguments]\nwinoid-arm64 native /absolute/glibc-arm64-ELF [arguments]\nwinoid-arm64 bionic /absolute/android-arm64-ELF [arguments]\nwinoid-arm64 bionic-shell [shell arguments]\nwinoid-arm64 fex [arguments]\nwinoid-arm64 exe /absolute/program.exe [arguments]\nWINOID_LINUX_RENDERER=android|android-compat|zink|software selects Mesa for native/run/shell.\nBionic programs use Android system EGL/GLES/Vulkan; glibc libraries stay isolated.\nInstall compatible FEX/Wine modules separately; x86 Wine also needs an x86 rootfs.");
@@ -68,6 +93,39 @@ int main(int argc, char **argv) {
     }
     const char *base = getenv("WINOID_ARM64_HOME"), *core = getenv("WINOID_ARM64_ROOT");
     const char *root = getenv("WINOID_LINUX_ROOTFS"), *native = getenv("WINOID_LINUX_NATIVE");
+    if (!strcmp(argv[1], "bionic-run")) {
+        const char *broot = getenv("WINOID_BIONIC_ROOT");
+        if (argc < 3 || !native || !broot || argv[2][0] != '/' ||
+            access(argv[2], R_OK) || !bionic_program("/system/bin/sh")) {
+            fprintf(stderr, "Bionic Wine needs an Android shell, runtime and absolute entry script.\n"); return 1;
+        }
+        umask(0077);
+        clean_graphics();
+        setenv("LD_LIBRARY_PATH", format("%s/usr/lib:%s/usr/opt/lib/wine/aarch64-unix:%s", broot, broot, native), 1);
+        setenv("PATH", format("%s/usr/bin:/system/bin", broot), 1);
+        setenv("ANDROID_ROOT", "/system", 1); setenv("ANDROID_DATA", "/data", 1);
+        setenv("PREFIX", format("%s/usr", broot), 1);
+        setenv("WINOID_RUNTIME_ABI", "bionic-aarch64", 1);
+        setenv("WINOID_WINE_SHELL", "/system/bin/sh", 1);
+        char **args = calloc((size_t)argc, sizeof(char *)); if (!args) return 1;
+        args[0] = "/system/bin/sh";
+        for (int i = 2; i < argc; i++) args[i - 1] = argv[i];
+        fprintf(stderr, "WINOID_RUNTIME_ABI=bionic-aarch64\nWINOID_GPU_TRANSPORT=direct\n");
+        pid_t child = fork();
+        if (child < 0) { perror("Bionic fork"); return 1; }
+        if (!child) {
+            prctl(PR_SET_PDEATHSIG, SIGKILL);
+            if (getppid() == 1) _exit(127);
+            if (setsid() < 0) _exit(127);
+            execv(args[0], args); perror("Bionic Wine launch"); _exit(127);
+        }
+        running = child;
+        signal(SIGTERM, stop); signal(SIGINT, stop); signal(SIGHUP, stop);
+        int status = 0;
+        while (waitpid(child, &status, 0) < 0) if (errno != EINTR) { perror("Bionic wait"); return 1; }
+        kill(-child, SIGTERM);
+        return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    }
     if (!strcmp(argv[1], "bionic") || !strcmp(argv[1], "bionic-shell")) {
         int shell = !strcmp(argv[1], "bionic-shell");
         const char *target = shell ? "/system/bin/sh" : argc >= 3 ? argv[2] : "";
@@ -92,10 +150,13 @@ int main(int argc, char **argv) {
     const char *profile = value("WINOID_LINUX_PROFILE", format("%s/home", base));
     const char *app = value("WINOID_APP_DIR", profile);
     const char *renderer = value("WINOID_LINUX_RENDERER", "android");
-    if (strcmp(renderer, "android") && strcmp(renderer, "android-compat") && strcmp(renderer, "zink") && strcmp(renderer, "software")) {
+    const char *transport = value("WINOID_LINUX_GPU_TRANSPORT", "");
+    int host_driver = !strcmp(renderer, "gles-system") || !strcmp(renderer, "zink-system") || !strcmp(renderer, "zink-custom");
+    int bridged = !strcmp(argv[1], "run") && (!strcmp(transport, "virpipe") || (!*transport && host_driver));
+    if (!bridged && !host_driver && strcmp(renderer, "android") && strcmp(renderer, "android-compat") && strcmp(renderer, "zink") && strcmp(renderer, "software")) {
         fprintf(stderr, "Unknown Linux renderer: %s\n", renderer); return 1;
     }
-    int gpu = strcmp(renderer, "software") != 0;
+    int gpu = !bridged && strcmp(renderer, "software") != 0;
     char *program = NULL, *wine = NULL; int first = 2;
     if (!strcmp(argv[1], "native") && argc >= 3) {
         char *target = realpath(argv[2], NULL);
@@ -153,6 +214,12 @@ int main(int argc, char **argv) {
     } else { fprintf(stderr, "Unknown command. Use winoid-arm64 help.\n"); return 1; }
 
     char *temporary = format("%s/tmp", base); mkdir(temporary, 0700); mkdir(profile, 0700);
+    // /dev is Android's device namespace: its /dev/shm is unavailable to apps.
+    // Keep POSIX shared memory writable and shared across Wine server launches.
+    char *shm = format("%s/shm", base), *machine_id = format("%s/machine-id", base);
+    if ((mkdir(shm, 0700) && errno != EEXIST) || prepare_machine_id(machine_id)) {
+        perror("Linux shared memory / machine identity"); return 1;
+    }
     char *session = format("%s/session-XXXXXX", temporary);
     const char *specified = getenv("WINOID_LINUX_SESSION_DIR");
     if (specified && *specified) { session = strdup(specified); mkdir(session, 0700); }
@@ -167,40 +234,75 @@ int main(int argc, char **argv) {
 #define BIND(s) do { ADD("-b"); ADD(s); } while (0)
     ADD(proot); ADD("--kill-on-exit"); ADD("--sysvipc"); ADD("-0"); ADD("-r"); ADD(root);
     BIND("/dev"); BIND("/proc"); BIND("/sys");
+    BIND(format("%s:/dev/shm", shm));
+    BIND(format("%s:/etc/machine-id", machine_id));
+    BIND(format("%s:/var/lib/dbus/machine-id", machine_id));
     BIND(format("%s:/home/winoid", profile)); BIND(format("%s:/app", app));
     BIND(format("%s:/tmp", temporary)); BIND(format("%s/modules:/opt/winoid/modules", base));
     BIND(format("%s:/run/winoid-gpu", session));
+    const char *wine_global = getenv("WINOID_WINE_GLOBAL_HOST");
+    if (wine_global && !access(wine_global, F_OK)) BIND(format("%s:/opt/winoid/wine-global", wine_global));
+    const char *wine_driver = getenv("WINOID_WINE_DRIVER_HOST");
+    if (wine_driver && !access(wine_driver, F_OK)) BIND(format("%s:/opt/winoid/wine-driver", wine_driver));
+    const char *downloads = getenv("WINOID_WINE_DOWNLOAD_HOST"), *exagear = getenv("WINOID_WINE_EXAGEAR_HOST");
+    if (wine_global && downloads && !access(downloads, R_OK)) BIND(format("%s:/mnt/Download", downloads));
+    if (wine_global && exagear && !access(exagear, R_OK)) BIND(format("%s:/mnt/exagear", exagear));
     const char *x11 = getenv("WINOID_LINUX_X11_SOCKET_DIR");
     if (x11 && !access(x11, F_OK)) BIND(format("%s:/tmp/.X11-unix", x11));
     ADD("-w"); ADD(!strcmp(argv[1], "shell") ? "/home/winoid" : "/app");
     ADD("/usr/bin/env"); ADD("-i");
     ADD("HOME=/home/winoid"); ADD("USER=winoid"); ADD("LOGNAME=winoid"); ADD("LANG=C.UTF-8");
     ADD("TERM=xterm-256color"); ADD("COLORTERM=truecolor"); ADD("TMPDIR=/tmp"); ADD("XDG_RUNTIME_DIR=/tmp");
-    ADD("PATH=/opt/winoid/modules/wine/bin:/opt/winoid/modules/fex/bin:/usr/local/bin:/usr/bin:/bin");
+    ADD(wine_global ? "PATH=/app/.winoid-wine/bin:/opt/winoid/modules/wine/bin:/opt/winoid/modules/fex/bin:/usr/local/bin:/usr/bin:/bin" :
+                     "PATH=/opt/winoid/modules/wine/bin:/opt/winoid/modules/fex/bin:/usr/local/bin:/usr/bin:/bin");
     ADD("WINOID_APP_DIR=/app"); ADD("WINOID_LINUX_ROOTFS=/");
+    if (wine_global && !access(wine_global, F_OK)) {
+        ADD("WINOID_WINE_GLOBAL=/opt/winoid/wine-global");
+        ADD("WINOID_WINE_CONFIG=/run/winoid-gpu/wine-global.conf");
+        if (downloads && !access(downloads, R_OK)) ADD("WINOID_WINE_DOWNLOAD=/mnt/Download");
+        if (exagear && !access(exagear, R_OK)) ADD("WINOID_WINE_EXAGEAR=/mnt/exagear");
+        ADD("WINEESYNC=0"); ADD("WINEFSYNC=0");
+    }
+    const char *desktop = getenv("WINOID_WINE_DESKTOP");
+    if (desktop && *desktop) ADD(format("WINOID_WINE_DESKTOP=%s", desktop));
+    const char *audio_port = getenv("WINOID_WINE_AUDIO_PORT");
+    if (audio_port && *audio_port) {
+        char *end; long port = strtol(audio_port, &end, 10);
+        if (*end || port < 1024 || port > 65535) { fprintf(stderr, "Invalid Wine audio port.\n"); return 1; }
+        ADD(format("WINOID_WINE_AUDIO_PORT=%ld", port));
+    }
+    ADD(format("WINOID_LINUX_RENDERER=%s", renderer));
+    ADD(format("WINOID_LINUX_GPU_TRANSPORT=%s", bridged ? "virpipe" : "direct"));
+    const char *presentation = getenv("WINOID_LINUX_PRESENTATION");
+    if (presentation && (!strcmp(presentation, "x11") || !strcmp(presentation, "native")))
+        ADD(format("WINOID_LINUX_PRESENTATION=%s", presentation));
     ADD("DISPLAY=:13"); ADD("PULSE_SERVER=tcp:127.0.0.1:4713");
     ADD("WINEPREFIX=/home/winoid/wine"); ADD("FEX_ROOTFS=/opt/winoid/modules/rootfs-x86_64");
     ADD(gpu ? "LD_LIBRARY_PATH=/opt/winoid/graphics/mesa/lib:/opt/winoid/graphics/lib:/app/lib:/opt/winoid/modules/lib" :
               "LD_LIBRARY_PATH=/opt/winoid/graphics/lib:/app/lib:/opt/winoid/modules/lib");
     ADD("LD_PRELOAD=/opt/winoid/graphics/lib/winoid-cpu.so");
-    if (gpu) {
+    if (bridged) {
+        ADD("GALLIUM_DRIVER=virpipe"); ADD("VTEST_SOCKET_NAME=/run/winoid-gpu/gpu.sock");
+    } else if (gpu) {
         ADD("LIBGL_DRIVERS_PATH=/opt/winoid/graphics/mesa/lib/dri");
         ADD("__EGL_VENDOR_LIBRARY_FILENAMES=/opt/winoid/graphics/mesa/egl.json");
         ADD("GBM_BACKENDS_PATH=/opt/winoid/graphics/mesa/lib/gbm");
-        ADD("VK_ICD_FILENAMES=/opt/winoid/graphics/mesa/freedreno_icd.aarch64.json");
-        ADD("VK_DRIVER_FILES=/opt/winoid/graphics/mesa/freedreno_icd.aarch64.json");
-        ADD("TU_DEBUG=noconform");
+        if (!host_driver) {
+            ADD("VK_ICD_FILENAMES=/opt/winoid/graphics/mesa/freedreno_icd.aarch64.json");
+            ADD("VK_DRIVER_FILES=/opt/winoid/graphics/mesa/freedreno_icd.aarch64.json");
+            ADD("TU_DEBUG=noconform");
+        }
         ADD("DRIRC_CONFIGDIR=/opt/winoid/graphics/mesa/drirc.d");
-        if (!strcmp(renderer, "zink")) {
+        if (!strcmp(renderer, "zink") || !strcmp(renderer, "zink-system") || !strcmp(renderer, "zink-custom")) {
             ADD("MESA_LOADER_DRIVER_OVERRIDE=zink"); ADD("GALLIUM_DRIVER=zink");
-        } else ADD("MESA_LOADER_DRIVER_OVERRIDE=kgsl");
+        } else if (!host_driver) ADD("MESA_LOADER_DRIVER_OVERRIDE=kgsl");
     } else {
         ADD("LIBGL_DRIVERS_PATH=/opt/winoid/graphics/lib");
         ADD("__EGL_VENDOR_LIBRARY_FILENAMES=/opt/winoid/graphics/egl.json");
         ADD("LIBGL_ALWAYS_SOFTWARE=1"); ADD("GALLIUM_DRIVER=llvmpipe");
     }
     ADD("LP_NUM_THREADS=4"); ADD("MESA_SHADER_CACHE_DIR=/home/winoid/.cache/mesa"); ADD("MESA_SHADER_CACHE_MAX_SIZE=256M");
-    if (!strcmp(renderer, "android") || !strcmp(renderer, "android-compat")) {
+    if (!bridged && (!strcmp(renderer, "android") || !strcmp(renderer, "android-compat"))) {
         ADD("MESA_GL_VERSION_OVERRIDE=3.3");
         ADD("MESA_GLSL_VERSION_OVERRIDE=330");
     }

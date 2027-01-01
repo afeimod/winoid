@@ -1,0 +1,79 @@
+name: Wine Bionic + APE (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: Wine / Proton Bionic ARM64EC
+        type: choice
+        required: true
+        default: wine
+        options: [wine, proton10, both]
+      mesa_ref:
+        description: Mesa tag or branch (Zink + Turnip + Freedreno)
+        type: string
+        required: true
+        default: mesa-26.2.1
+permissions:
+  contents: read
+concurrency:
+  group: wine-bionic-${{ github.ref }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  build:
+    name: ${{ matrix.flavor }} Bionic ARM64EC + APE
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: ${{ fromJSON(inputs.flavor == 'both' && '["wine","proton10"]' || format('["{0}"]', inputs.flavor)) }}
+    env:
+      WINE_FLAVOR: ${{ matrix.flavor }}
+      LINBOX_MESA_REF: ${{ inputs.mesa_ref }}
+      CCACHE_MAXSIZE: 2G
+      ZSTD_NBTHREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: ./.github/actions/bionic-host
+      - name: Build Bionic Wine and its dependency tree
+        run: |
+          set -euo pipefail
+          bash tools/wine-arm64ec/build-runtime.sh arm64ec 2>&1 | tee build/ci-logs/wine-build.log
+      - name: Verify runtime archive and package installable APE
+        env:
+          WINE_SKIP_RUNTIME_BUILD: '1'
+        run: |
+          set -euo pipefail
+          # The packager re-extracts and checks ELF/PE/dependencies.
+          # wfm.exe is optional; Wine explorer is the built-in fallback.
+          bash tools/wine-arm64ec/build.sh 2>&1 | tee build/ci-logs/wine-ape.log
+          (cd build/wine-dist && sha256sum --check --strict ./*.sha256)
+          find build/wine-bionic -name '*.ape' -print -exec sha256sum {} \; >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload APE and Bionic runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: Winoid-${{ matrix.flavor }}-arm64ec-bionic
+          path: |
+            build/wine-dist/*-arm64ec-bionic.tar.zst*
+            build/wine-bionic/*/*.ape*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Upload build and configure logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Winoid-${{ matrix.flavor }}-bionic-logs
+          path: |
+            build/ci-logs/
+            build/wine-bionic/**/config.log
+            build/wine-bionic/**/meson-logs/*.txt
+            build/wine-bionic/**/CMakeFiles/CMake*.log
+          if-no-files-found: warn
+          retention-days: 14

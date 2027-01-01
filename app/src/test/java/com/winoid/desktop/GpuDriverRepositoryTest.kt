@@ -78,6 +78,11 @@ class GpuDriverRepositoryTest {
         assertEquals(selected, repo.selection())
         assertEquals(2, repo.state().getJSONArray("drivers").length())
         val id = hash.take(32)
+        assertEquals("wrapper", repo.installedSelection(id).loader)
+        assertEquals(selected, repo.selection())
+        val wrapper = repo.installedSelection(id)
+        assertEquals("1.3.289", WineVulkanDriver.manifest(wrapper.packageDirectory, wrapper.file, wrapper.file.path)
+            .getJSONObject("ICD").getString("api_version"))
         val data = org.json.JSONObject(File(root, "$id/meta.json").readText())
         assertTrue(data.getBoolean("builtIn"))
         GpuDriverRepository(root, 30).ensureBundled(hash, libraryHash, "Vulkan Wrapper") { error("Must reuse the installed driver") }

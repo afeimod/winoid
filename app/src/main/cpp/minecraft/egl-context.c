@@ -14,6 +14,7 @@ static EGLDisplay display = EGL_NO_DISPLAY;
 static EGLConfig config;
 static struct context root;
 static int zink;
+static int mesa_egl;
 static int gles_minor;
 /* OSMesa's stable public context API; GL entry points come from epoxy.
  * No EGL/GLES symbols from Android may be used with these desktop contexts. */
@@ -32,7 +33,9 @@ static void driver_libraries(void) {
         char *path = strchr(line, '/');
         if (!path || !strstr(path, ".so") ||
             !(strstr(path, "/egl/") || strstr(path, "/hw/vulkan.") ||
-              strstr(path, "/libEGL.so") || strstr(path, "/libGLES") || strstr(path, "/libvulkan.so"))) continue;
+              strstr(path, "/libEGL.so") || strstr(path, "/libGLES") || strstr(path, "/libvulkan.so") ||
+              (mesa_egl && (strstr(path, "/libEGL_mesa.so") || strstr(path, "/libgallium-") ||
+                           strstr(path, "/libvulkan_freedreno.so"))))) continue;
         path[strcspn(path, "\n")] = 0;
         if (!strcmp(previous, path)) continue;
         snprintf(previous, sizeof(previous), "%s", path);
@@ -55,13 +58,16 @@ static int failure(const char *stage) {
     return -1;
 }
 
-static int create(struct context *c, EGLContext shared, int minor) {
+static int create(struct context *c, EGLContext shared, int major, int minor) {
     const EGLint size[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
-    const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3,
+    const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, major,
                              EGL_CONTEXT_MINOR_VERSION_KHR, minor, EGL_NONE};
-    c->gl = eglCreateContext(display, config, shared, version);
+    const EGLint core[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, major,
+        EGL_CONTEXT_MINOR_VERSION_KHR, minor, EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR,
+        EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT_KHR, EGL_NONE};
+    c->gl = eglCreateContext(display, config, shared, mesa_egl ? core : version);
     if (c->gl == EGL_NO_CONTEXT) {
-        fprintf(stderr,"WINOID_GPU_CONTEXT_REJECTED=3.%d backend=gles EGL=0x%x\n",minor,eglGetError());
+        fprintf(stderr,"WINOID_GPU_CONTEXT_REJECTED=%d.%d backend=%s EGL=0x%x\n",major,minor,mesa_egl ? "mesa-egl" : "gles",eglGetError());
         return -1;
     }
     c->surface = eglCreatePbufferSurface(display, config, size);
@@ -82,7 +88,7 @@ static int draw_test(void) {
         "#version 330 core\nvoid main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}",
         "#version 330 core\nout vec4 color;void main(){color=vec4(0.25,0.5,0.75,1.0);}"
     };
-    const char **sources = zink ? desktop_sources : gles_sources;
+    const char **sources = zink || mesa_egl ? desktop_sources : gles_sources;
     GLuint vao = 0;
     glGenVertexArrays(1, &vao); glBindVertexArray(vao);
     GLuint shaders[2] = {0, 0}, program = glCreateProgram();
@@ -127,8 +133,9 @@ done:
 int winoid_egl_init(void) {
     if (root.gl != EGL_NO_CONTEXT) return 0;
     const char *backend = getenv("WINOID_GPU_BACKEND");
+    mesa_egl = backend && (!strcmp(backend, "kgsl") || !strcmp(backend, "zink-turnip"));
     zink = backend && !strcmp(backend, "zink");
-    fprintf(stderr, "WINOID_GPU_BACKEND=%s\n", zink ? (getenv("WINOID_CUSTOM_DRIVER_NAME") ? "zink-custom-vulkan" : "zink-system-vulkan") : "android-gles");
+    fprintf(stderr, "WINOID_GPU_BACKEND=%s\n", mesa_egl ? backend : (zink ? (getenv("WINOID_CUSTOM_DRIVER_NAME") ? "zink-custom-vulkan" : "zink-system-vulkan") : "android-gles"));
     if (zink) {
         fprintf(stderr, "WINOID_GPU_STAGE=zink_load\n");
         const char *library = getenv("WINOID_GL_LIBRARY");
@@ -156,18 +163,22 @@ int winoid_egl_init(void) {
     fprintf(stderr, "WINOID_GPU_STAGE=egl_initialize\n");
     display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (display == EGL_NO_DISPLAY || !eglInitialize(display, NULL, NULL) ||
-        !eglBindAPI(EGL_OPENGL_ES_API)) goto fail;
+        !eglBindAPI(mesa_egl ? EGL_OPENGL_API : EGL_OPENGL_ES_API)) goto fail;
     fprintf(stderr, "WINOID_GPU_EGL_VENDOR=%s\nWINOID_GPU_EGL_VERSION=%s\n",
             eglQueryString(display, EGL_VENDOR), eglQueryString(display, EGL_VERSION));
     const EGLint attributes[] = {
-        EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR,
+        EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, mesa_egl ? EGL_OPENGL_BIT : EGL_OPENGL_ES3_BIT_KHR,
         EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE
     };
     EGLint count = 0;
     if (!eglChooseConfig(display, attributes, &config, 1, &count) || count != 1) goto fail;
-    for (gles_minor = 2; gles_minor >= 0; gles_minor--) {
-        if (create(&root, EGL_NO_CONTEXT, gles_minor) == 0) break;
-        if (gles_minor > 0) fprintf(stderr, "WINOID_GPU_CONTEXT_RETRY=gles_3.%d\n", gles_minor - 1);
+    if (mesa_egl) {
+        if (create(&root, EGL_NO_CONTEXT, 3, 3) < 0) goto fail;
+    } else {
+        for (gles_minor = 2; gles_minor >= 0; gles_minor--) {
+            if (create(&root, EGL_NO_CONTEXT, 3, gles_minor) == 0) break;
+            if (gles_minor > 0) fprintf(stderr, "WINOID_GPU_CONTEXT_RETRY=gles_3.%d\n", gles_minor - 1);
+        }
     }
     if (root.gl == EGL_NO_CONTEXT) goto fail;
     if (!eglMakeCurrent(display, root.surface, root.surface, root.gl)) goto fail;
@@ -179,8 +190,9 @@ verify: ;
     fprintf(stderr, "WINOID_GPU_VENDOR=%s\nWINOID_GPU_GLSL=%s\n", glGetString(GL_VENDOR), glGetString(GL_SHADING_LANGUAGE_VERSION));
     driver_libraries();
     if (getenv("WINOID_REQUIRE_HARDWARE") &&
-        (strstr(renderer, "llvmpipe") || strstr(renderer, "softpipe") ||
-         strstr(renderer, "SwiftShader") || strstr(renderer, "Software"))) {
+        (strstr(renderer, "llvmpipe") || strstr(renderer, "lavapipe") || strstr(renderer, "softpipe") ||
+         strstr(renderer, "SwiftShader") || strstr(renderer, "Software") ||
+         (mesa_egl && !strstr(renderer, "Adreno") && !strstr(renderer, "FD")))) {
         fprintf(stderr, "WINOID_GPU_ERROR=hardware_renderer_required\n"); goto fail;
     }
     const char *extensions[] = {
@@ -190,8 +202,8 @@ verify: ;
     for (unsigned i = 0; i < sizeof(extensions) / sizeof(extensions[0]); i++)
         fprintf(stderr, "WINOID_GPU_EXTENSION=%s:%d\n", extensions[i], epoxy_has_gl_extension(extensions[i]));
     if (draw_test() < 0) goto fail;
-    if (!zink) fprintf(stderr, "WINOID_GPU_GLES_CONTEXT=3.%d\n", gles_minor);
-    fprintf(stderr, "WINOID_GPU_STAGE=%s\n", zink ? "zink_gl33_ready" : "gles_context_ready");
+    if (!zink && !mesa_egl) fprintf(stderr, "WINOID_GPU_GLES_CONTEXT=3.%d\n", gles_minor);
+    fprintf(stderr, "WINOID_GPU_STAGE=%s\n", mesa_egl ? "mesa_gl33_ready" : (zink ? "zink_gl33_ready" : "gles_context_ready"));
     return 0;
 fail:
     driver_libraries();
@@ -220,12 +232,12 @@ virgl_renderer_gl_context winoid_egl_create(void *cookie, int scanout,
                                           struct virgl_renderer_gl_ctx_param *p) {
     (void)cookie; (void)scanout;
     /* VirGL probes desktop versions first. Never ask an Android GLES driver for GL 4.x. */
-    if (!zink && (p->major_ver != 3 || p->minor_ver > gles_minor)) return NULL;
+    if (!zink && !mesa_egl && (p->major_ver != 3 || p->minor_ver > gles_minor)) return NULL;
     struct context *c = calloc(1, sizeof(*c));
     if (!c) return NULL;
     EGLContext shared = p->shared ? (zink ? os_get_current() : eglGetCurrentContext()) : EGL_NO_CONTEXT;
     if (p->shared && shared == EGL_NO_CONTEXT) shared = root.gl;
-    if ((zink ? create_zink(c, shared, p->major_ver, p->minor_ver) : create(c, shared, p->minor_ver)) < 0) { free(c); return NULL; }
+    if ((zink ? create_zink(c, shared, p->major_ver, p->minor_ver) : create(c, shared, p->major_ver, p->minor_ver)) < 0) { free(c); return NULL; }
     return c;
 }
 

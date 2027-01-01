@@ -1,0 +1,8 @@
+{
+  "id": "winoid.linboxweb",
+  "name": "Linbox 浏览器",
+  "version": "0.5.0",
+  "category": "tools",
+  "description": "需要 Winoid 0.7.37 或更高版本。默认使用 X11，可切换原生显示。自动 GPU 优先使用 Mesa Freedreno KGSL 和 Zink + Turnip，也支持系统 GPU、自定义驱动及手动 CPU 兼容。支持多标签、收藏夹和 Flash 27 自检。ARMHF 通过 QEMU 运行。旧版 Electron 11 未启用 Chromium 沙箱，请仅打开可信页面，不要登录或支付。",
+  "launcher": {"type":"linux-arm64", "entry":"start.sh", "display":"x11", "presentation":"x11-or-native", "renderer":"auto"}
+}

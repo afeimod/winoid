@@ -209,14 +209,14 @@ for (const [kind, theme] of [['terminal', 'xp'], ['x11', 'win12']]) {
     const slot = win.locator('.linux-viewport');
     const body = win.locator('.xp-window-body');
     await expect(win.locator('.linux-app')).toHaveAttribute('data-state', 'ready');
-    await expect(actions.locator('.linux-tool:visible')).toHaveCount(5);
+    await expect(actions.locator('.linux-tool:visible:not([data-action=arm64Runtime])')).toHaveCount(5);
     const [barBox, menuBox] = await Promise.all([actions.boundingBox(), menu.boundingBox()]);
     expect(barBox.x + barBox.width).toBeLessThan(menuBox.x);
     expect(barBox.y + barBox.height / 2).toBeCloseTo(menuBox.y + menuBox.height / 2, 0);
     expect(await slot.boundingBox()).toEqual(await body.boundingBox());
 
     await page.evaluate(kind => { XP.getWindow('linux-' + kind).el.style.width = '320px'; }, kind);
-    await expect(actions.locator('.linux-tool:visible')).toHaveCount(2);
+    await expect(actions.locator('.linux-tool:visible:not([data-action=arm64Runtime])')).toHaveCount(2);
     const close = await win.locator('.win-close').boundingBox();
     const frame = await win.boundingBox();
     expect(close.x + close.width).toBeLessThan(frame.x + frame.width);

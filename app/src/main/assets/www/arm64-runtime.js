@@ -32,8 +32,8 @@
     const use=E('button','xp-button',t('使用所选驱动','Use selected driver'));
     const probe=E('button','xp-button',t('验证所选驱动','Test selected driver'));
     const refresh=E('button','xp-button',t('刷新','Refresh'));
-    const description=E('p','',t('已内置 Vulkan Wrapper，可直接选择使用，也可导入 Android ARM64 Vulkan 驱动（ZIP / TZST / TAR.ZST）。普通驱动含 meta.json；Wrapper 支持平铺或 usr/lib 布局，使用手机系统 Vulkan。','Vulkan Wrapper is bundled and ready to select. You can also import Android ARM64 Vulkan drivers (ZIP / TZST / TAR.ZST). Standard drivers include meta.json. Wrapper supports root or usr/lib layouts and uses phone system Vulkan.'));
-    const path=E('p','',t('调用链：游戏 OpenGL → Bionic Zink → Vulkan → 所选驱动。Freedreno KGSL 是独立的 OpenGL 驱动，不经过 Zink。','Path: game OpenGL → Bionic Zink → Vulkan → selected driver. Freedreno KGSL is a separate OpenGL driver without Zink.'));
+    const description=E('p','',t('可导入 ARM64 Vulkan 驱动（ZIP / TZST / TAR.ZST）。普通驱动含 meta.json；内置 Wrapper 使用安卓系统 Vulkan。保留驱动原始二进制及 libc 类型。','Import ARM64 Vulkan drivers (ZIP / TZST / TAR.ZST). Standard drivers include meta.json. The bundled Wrapper uses Android system Vulkan. Driver binaries and their libc type are preserved.'));
+    const path=E('p','',t('Wine 的 Vulkan 与 OpenGL 传输独立。glibc 驱动可供 glibc Wine 直连；Android Bionic 驱动由兼容的运行时或桥接加载。下方验证仅测试 Bionic Zink OpenGL。','Wine Vulkan is independent of OpenGL transport. glibc drivers can be used directly by glibc Wine; Android Bionic drivers need a matching runtime or bridge. The test below checks Bionic Zink OpenGL only.'));
     let closed=false,ready=false,installed=false,selectedId=null;
     const win=XP.openWindow({id:'gpu-drivers',title:t('GPU 驱动管理','GPU drivers'),icon:'linux-terminal',width:660,height:490,minWidth:340,minHeight:280,content:root});
     win.useGpuDriver=onUse;
@@ -48,17 +48,16 @@
         const driver=s.gpuDriver||{};ready=driver.adrenotoolsReady===true;
         selectedId=driver.selectedId||null;
         choice.replaceChildren();
-        for(const d of driver.drivers||[]){const o=E('option','',d.name+(d.builtIn?t(' · 内置',' · Built-in'):'')+(d.loader==='wrapper'?' · Wrapper':'')+' · '+d.library);o.value=d.id;choice.append(o);}
+        for(const d of driver.drivers||[]){const o=E('option','',d.name+(d.builtIn?t(' · 内置',' · Built-in'):'')+(d.loader==='wrapper'?' · Wrapper':d.loader==='glibc'?' · glibc':' · Bionic')+' · '+d.library);o.value=d.id;choice.append(o);}
         installed=choice.options.length>0;
         if(installed)choice.value=driver.selectedId||choice.options[0].value;
         else{const o=E('option','',t('尚未安装自定义驱动','No custom driver installed'));o.value='';choice.append(o);}
-        status.textContent=!ready?t('自定义驱动加载器不可用：需要 Android 9+ 及完整原生库。','Custom driver loader unavailable: Android 9+ and native libraries are required.'):
-          action==='gpuTest'?(s.gpuTestPassed?t('游戏 OpenGL 3.3 绘制验证通过','Game OpenGL 3.3 draw test passed'):t('驱动验证失败，详细输出如下。','Driver test failed. See the output below.')):
-          action==='importDriver'?t('驱动已安装并选中','Driver installed and selected'):t('libadrenotools 已就绪','libadrenotools is ready');
+        status.textContent=action==='gpuTest'?(s.gpuTestPassed?t('Bionic OpenGL 3.3 绘制验证通过','Bionic OpenGL 3.3 draw test passed'):t('驱动验证失败，详细输出如下。','Driver test failed. See the output below.')):
+          action==='importDriver'?t('驱动已安装并选中','Driver installed and selected'):!ready?t('Bionic 验证组件不可用；仍可安装和选择 Wine 驱动。','Bionic test components unavailable; Wine drivers can still be installed and selected.'):t('驱动管理已就绪','Driver manager ready');
         output.textContent=[driver.name||'',driver.loader==='wrapper'?'Wrapper ICD → Android system Vulkan':'',driver.customDriver||'',...(driver.missingLibraries||[]),s.gpuTest||''].filter(Boolean).join('\n');
         return s;
       }catch(error){if(!closed)status.textContent=error.message;}
-      finally{if(!closed){install.disabled=!ready;use.disabled=probe.disabled=!ready||!installed;refresh.disabled=false;choice.disabled=!installed;}}
+      finally{if(!closed){install.disabled=!XP.nativeAvailable;use.disabled=!installed;probe.disabled=!ready||!installed;refresh.disabled=false;choice.disabled=!installed;}}
     }
     install.onclick=()=>request('importDriver');refresh.onclick=()=>request('state');
     choice.onchange=()=>request('selectDriver',{driverId:choice.value});

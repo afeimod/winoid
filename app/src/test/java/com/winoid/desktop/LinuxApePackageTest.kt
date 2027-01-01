@@ -21,6 +21,73 @@ class LinuxApePackageTest {
         assertEquals("android", config.renderer); assertEquals("x11", config.display)
         assertEquals(listOf("argument with spaces", "; literal"), config.args)
     }
+    @Test fun bionicWineUsesAndroidX11AndCannotBeRoutedThroughTheLinuxGpuBridge() {
+        val value = manifest().put("libc", "bionic").put("display", "x11").put("renderer", "zink")
+        val config = LinuxApeConfig.parse(value)
+        assertTrue(config.bionic)
+        assertFalse(config.nativeTexture)
+        for (renderer in listOf("auto", "zink-system", "gles-system", "zink-custom")) {
+            assertEquals(renderer, LinuxApeConfig.parse(JSONObject(value.toString()).put("renderer", renderer)).renderer)
+        }
+        assertThrows(IllegalArgumentException::class.java) { config.selectDisplay("native") }
+        for ((key, content) in listOf("libc" to "musl", "display" to "terminal", "presentation" to "x11-or-native", "gpuTransport" to "direct")) {
+            val invalid = JSONObject(value.toString()).put(key, content)
+            assertThrows(IllegalArgumentException::class.java) { LinuxApeConfig.parse(invalid) }
+        }
+        assertFalse(LinuxApeConfig.parse(manifest()).bionic)
+    }
+    @Test fun nativeTextureIsOptInAndDoesNotOpenTheDesktopDisplay() {
+        val value = manifest().put("display", "terminal")
+        assertFalse(LinuxApeConfig.parse(value).nativeTexture)
+        assertTrue(LinuxApeConfig.parse(value.put("presentation", "native-texture")).nativeTexture)
+        assertThrows(IllegalArgumentException::class.java) { LinuxApeConfig.parse(value.put("display", "x11")) }
+        assertThrows(IllegalArgumentException::class.java) { LinuxApeConfig.parse(value.put("display", "terminal").put("presentation", "bad")) }
+    }
+    @Test fun legacyGpuBridgeKeepsItsRendererOrder() {
+        for (mode in listOf("gles-system", "zink-system", "zink-custom", "auto")) {
+            val value = manifest().put("renderer", mode).put("display", "terminal")
+            assertThrows(IllegalArgumentException::class.java) { LinuxApeConfig.parse(value) }
+            val cfg = LinuxApeConfig.parse(value.put("presentation", "native-texture"))
+            assertEquals(if (mode == "auto") listOf("gles-system", "zink-system") else listOf(mode), cfg.gpuCandidates())
+        }
+        assertTrue(LinuxApeConfig.parse(manifest().put("renderer", "software")).gpuCandidates().isEmpty())
+    }
+    @Test fun selectableDisplayDefaultsToX11AndBothDisplaysUseMinecraftMesa() {
+        val value = manifest().put("display", "x11").put("presentation", "x11-or-native").put("renderer", "auto")
+        val cfg = LinuxApeConfig.parse(value)
+        assertSame(cfg, cfg.selectDisplay(null))
+        assertEquals("x11", cfg.selectDisplay("x11").display)
+        assertFalse(cfg.nativeTexture)
+        val native = cfg.selectDisplay("native")
+        assertEquals("terminal", native.display)
+        assertTrue(native.nativeTexture)
+        for (selected in listOf(cfg, native)) {
+            assertEquals(listOf("android", "zink", "gles-system", "zink-system"), selected.gpuCandidates())
+            for (mode in listOf("android", "android-compat", "zink", "gles-system", "zink-system", "zink-custom"))
+                assertEquals(listOf(mode), selected.copy(renderer = mode).gpuCandidates())
+            assertTrue(selected.copy(renderer = "software").gpuCandidates().isEmpty())
+        }
+        assertThrows(IllegalArgumentException::class.java) { cfg.selectDisplay("terminal") }
+        assertThrows(IllegalArgumentException::class.java) { LinuxApeConfig.parse(value.put("display", "terminal")) }
+        assertThrows(IllegalArgumentException::class.java) { LinuxApeConfig.parse(manifest()).selectDisplay("native") }
+    }
+    @Test fun directMesaAndVirglAreIndependentOfDisplay() {
+        val value = manifest().put("presentation", "x11-or-native").put("renderer", "auto").put("gpuTransport", "direct")
+        for (display in listOf("native", "x11")) {
+            val cfg = LinuxApeConfig.parse(value).selectDisplay(display)
+            assertTrue(cfg.directMesa)
+            assertEquals(listOf("zink", "android"), cfg.gpuCandidates())
+            assertTrue(cfg.copy(renderer = "software").gpuCandidates().isEmpty())
+        }
+        value.put("renderer", "zink-custom")
+        assertTrue(LinuxApeConfig.parse(value).directMesa)
+        for(mode in listOf("gles-system", "zink-system", "zink-custom")) {
+            assertTrue(LinuxApeConfig.parse(value.put("renderer", mode)).directMesa)
+        }
+        assertFalse(LinuxApeConfig.parse(value.put("gpuTransport", "virpipe")).directMesa)
+        assertThrows(IllegalArgumentException::class.java) { LinuxApeConfig.parse(value.put("gpuTransport", "unknown")) }
+        assertThrows(IllegalArgumentException::class.java) { LinuxApeConfig.parse(manifest().put("gpuTransport", "direct")) }
+    }
     @Test fun invalidLaunchDeclarationsAreRejected() {
         for ((key, value) in listOf("type" to "android", "resource" to "other.zip", "entry" to "../start",
             "entry" to "/bin/sh", "entry" to "a/../b", "entry" to "a\\b", "renderer" to "vulkan",

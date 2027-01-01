@@ -1,0 +1,8 @@
+{
+  "id": "winoid.wine-arm64ec",
+  "name": "Wine ARM64EC",
+  "version": "11.0.0-8",
+  "category": "tools",
+  "description": "默认进入 WFM，附 TestD3D、CubeMap、SphereMap 及完整资源。Wine 11.0 ARM64X + FEX x64 / x86，支持 X11、Android 原生显示、Mesa 直连、Turnip Vulkan、VirGL 和 CPU；配套修复版 APK 提供 PCM 音频、初始化进度和 D/E 盘软链接。",
+  "launcher": {"type": "linux-arm64", "entry": "start.sh", "display": "x11", "presentation": "x11-or-native", "renderer": "auto", "gpuTransport": "direct", "resize": "scale"}
+}

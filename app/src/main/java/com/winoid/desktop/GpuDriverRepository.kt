@@ -9,6 +9,8 @@ import java.util.UUID
 /** Immutable installs keep an in-use driver valid when the selection changes. */
 internal class GpuDriverRepository(private val root: File, private val api: Int) {
     data class Selection(val id: String, val file: File, val loader: String, val sha256: String) {
+        val packageDirectory: File get() = if (file.parentFile!!.name == "lib" && file.parentFile!!.parentFile!!.name == "usr")
+            file.parentFile!!.parentFile!!.parentFile!! else file.parentFile!!
         fun state() = JSONObject().put("id", id).put("library", file.path).put("loader", loader).put("sha256", sha256)
     }
     private val idPattern = Regex("[a-f0-9]{32}")
@@ -17,7 +19,7 @@ internal class GpuDriverRepository(private val root: File, private val api: Int)
         val json = JSONObject(File(root, "$id/meta.json").readText())
         val library = json.getString("libraryName")
         GpuDriverPackage.libraryFile(File(root, id), library)
-        require(api >= maxOf(28, json.optInt("minApi", 28))) { "gpu_driver_android_version" }
+        require(json.optString("loader") == "glibc" || api >= maxOf(28, json.optInt("minApi", 28))) { "gpu_driver_android_version" }
         return json.put("id", id).put("library", library)
             .put("name", json.optString("name", library).take(160))
     }
@@ -26,9 +28,10 @@ internal class GpuDriverRepository(private val root: File, private val api: Int)
         metadata(id); id
     }.getOrNull()
     fun customDriver(): File? = selectedId()?.let { id -> File(root, "$id/" + metadata(id).getString("library")) }
-    fun selection(): Selection? = selectedId()?.let { id ->
+    fun selection(): Selection? = selectedId()?.let(::installedSelection)
+    fun installedSelection(id: String): Selection {
         val data = metadata(id)
-        Selection(id, File(root, "$id/" + data.getString("library")), data.optString("loader", "adrenotools"),
+        return Selection(id, File(root, "$id/" + data.getString("library")), data.optString("loader", "adrenotools"),
             data.optString("sha256", ""))
     }
     fun state(): JSONObject {

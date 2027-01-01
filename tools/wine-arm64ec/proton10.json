@@ -1,0 +1,8 @@
+{
+  "id": "winoid.proton10-arm64ec",
+  "name": "Proton 10 ARM64EC",
+  "version": "10.0.0-3",
+  "category": "tools",
+  "description": "Valve proton_10.0 ARM64X + FEX x64 / x86，默认 WFM，附 TestD3D 和完整 DX9 示例。支持 X11、Android 原生显示、直连 Vulkan、VirGL 和 CPU；配套修复版 APK 提供 PCM 音频、初始化进度和 D/E 盘软链接。",
+  "launcher": {"type": "linux-arm64", "entry": "proton-start.sh", "display": "x11", "presentation": "x11-or-native", "renderer": "auto", "gpuTransport": "direct", "resize": "scale"}
+}

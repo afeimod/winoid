@@ -7,8 +7,8 @@ import java.nio.ByteOrder
 internal object GpuDriverElf {
     data class Info(val needed: List<String>, val exports: Set<String>)
 
-    fun inspect(data: ByteArray): Info {
-        GpuDriverPackage.validateElf(data)
+    fun inspect(data: ByteArray, bionicOnly: Boolean = true): Info {
+        GpuDriverPackage.validateElf(data, bionicOnly)
         val b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         fun range(offset: Long, size: Long): Int {
             require(offset >= 0 && size >= 0 && offset <= data.size.toLong() - size) { "gpu_driver_elf_invalid" }

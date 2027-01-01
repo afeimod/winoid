@@ -1,0 +1,50 @@
+name: Mesa Bionic (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      mesa_ref:
+        description: Mesa tag or branch (Android NDK aarch64 Bionic)
+        type: string
+        required: true
+        default: mesa-26.2.1
+permissions:
+  contents: read
+concurrency:
+  group: mesa-bionic-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      MESA_REF: ${{ inputs.mesa_ref }}
+      CCACHE_MAXSIZE: 2G
+      ZSTD_NBTHREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/bionic-host
+      - name: Build and verify Bionic Mesa with dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/wine-arm64ec/build-component.py mesa --ref "$MESA_REF" 2>&1 | tee build/ci-logs/mesa-build.log
+          (cd build/bionic-dist && sha256sum --check --strict ./*.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Winoid-Mesa-aarch64-bionic
+          path: build/bionic-dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Upload build and configure logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Winoid-Mesa-bionic-logs
+          path: |
+            build/ci-logs/
+            build/bionic-components/mesa/**/config.log
+            build/bionic-components/mesa/**/meson-logs/*.txt
+            build/bionic-components/mesa/**/CMakeFiles/CMake*.log
+          if-no-files-found: warn
+          retention-days: 14

@@ -51,13 +51,18 @@ if(manifest.blocks!==undefined){
 if(manifest.launcher!==undefined){
   const value=manifest.launcher,entry=value.entry,args=value.args||[],display=value.display||'x11',renderer=value.renderer||'android';
   if(value.type!=='linux-arm64'||typeof entry!=='string'||!entry||entry.length>1024||/[\\\0]/.test(entry)||entry.split('/').some(p=>!p||p==='.'||p==='..')||
-      !['x11','terminal'].includes(display)||!['android','android-compat','zink','software'].includes(renderer)||
+      (value.libc!==undefined&&!['glibc','bionic'].includes(value.libc))||
+      (value.libc==='bionic'&&(display!=='x11'||value.presentation!==undefined||value.gpuTransport!==undefined))||
+      (value.gpuTransport!==undefined && (value.gpuTransport!=='direct'||value.presentation!=='x11-or-native'||!['auto','android','android-compat','zink','software'].includes(renderer)))||
+      (value.resize!==undefined && (value.resize!=='scale'||!value.presentation))||
+      (value.presentation!==undefined && !(value.presentation==='native-texture'&&display==='terminal') && !(value.presentation==='x11-or-native'&&display==='x11'))||!['x11','terminal'].includes(display)||
+      (['auto','gles-system','zink-system','zink-custom'].includes(renderer)?value.libc!=='bionic'&&value.presentation===undefined:!['android','android-compat','zink','software'].includes(renderer))||
       !Array.isArray(args)||args.length>128||args.some(s=>typeof s!=='string'||s.length>2048||s.includes('\0'))||args.reduce((n,s)=>n+s.length,0)>8192||manifest.widget===true)throw Error('Invalid Linux launcher');
   if(!(await lstat(join(source,'linux',entry))).isFile())throw Error('Missing Linux entry');
   temp=await mkdtemp(join(tmpdir(),'winoid-linux-ape-'));archive=join(temp,'linux.zip');
   const packer=fileURLToPath(new URL('./linux/pack_payload.py',import.meta.url));
   const info=JSON.parse(execFileSync('python3',[packer,join(source,'linux'),archive],{encoding:'utf8'}));
-  metadata.launcher={type:'linux-arm64',entry,args,display,renderer,resource:'linux.zip',sha256:await digest(archive),size:(await stat(archive)).size,unpackedSize:info.unpackedSize};
+  metadata.launcher={type:'linux-arm64',libc:value.libc,entry,args,display,renderer,presentation:value.presentation,resize:value.resize,gpuTransport:value.gpuTransport,resource:'linux.zip',sha256:await digest(archive),size:(await stat(archive)).size,unpackedSize:info.unpackedSize};
   blocks.push({name:'linux.zip',size:metadata.launcher.size,path:archive});
   format='ape/2';
 }

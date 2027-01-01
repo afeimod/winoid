@@ -10,6 +10,8 @@ import com.termux.x11.LorieView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /**
  * v2.22.3 fix10：glibc-runner → X11 窗口 的"分辨率握手"桥。
@@ -122,6 +124,20 @@ object X11ResolutionLink {
     /** 当前活跃的 LorieView（设置面板等外部消费者）。 */
     fun currentView(): LorieView? = activeView
 
+    /** Persist the APE handshake so reconnects retain its size and stretch policy. */
+    fun configureWine(size: Pair<Int, Int>?): Pair<Int, Int> {
+        val value = size?.let { "${it.first}x${it.second} fitwin" } ?: "native fitwin"
+        val applied = FutureTask {
+            File(RES_FILE).apply { parentFile?.mkdirs(); writeText(value) }
+            // Keep custom dimensions independent of Android orientation changes.
+            LoriePreferences.prefs?.adjustResolution?.put(false)
+            apply(value, manual = true)
+            size ?: activeView?.takeIf { it.width > 0 && it.height > 0 }?.let { it.width to it.height } ?: (1024 to 720)
+        }
+        mainHandler.post(applied)
+        return applied.get(5, TimeUnit.SECONDS)
+    }
+
     /**
      * v2.22.4 fix11c：把偏好变更（拉伸/剪贴板等）推给活跃视图 ——
      * reloadPreferences 同步剪贴板开关等运行时状态，regenerate+requestLayout
@@ -183,7 +199,7 @@ object X11ResolutionLink {
         // fix28：解析出的握手宽高（native 为 0 = 未知，供缩屏下限跳过）
         var hsW = 0; var hsH = 0
         val (mode, exact, fromGame) = when {
-            value == "native" -> Triple("native", "", false)
+            value.substringBefore(' ') == "native" -> Triple("native", "", false)
             value == "fullscreen" -> {
                 // DEFAULT_RES = "1280x720"；握手登记用宽高与之保持一致
                 hsW = 1280; hsH = 720
@@ -207,8 +223,9 @@ object X11ResolutionLink {
         // 置于 prefs 判空之前：即便 LorieView 偏好尚未就绪，-d 握手语义也
         // 先行登记，待偏好就绪重放 apply() 时保持一致。
         exactFromRunner = mode == "exact"
-        // fix19：撑满请求（-F/--fitwin）仅对 exact 会话有意义；native 归 false。
-        windowStretch = mode == "exact" && wantStretch
+        // Wine's follow-window desktop must resize to the host screen too.
+        // Leaving native in fit mode would pin RandR to the previous client size.
+        windowStretch = wantStretch
         // fix28：新握手 = 新自适应会话 —— X11FitClient 的贴合缩屏预算/
         // 对抗计数全部清零，并以握手分辨率作为缩屏下限基准。
         // glibc-runner -d/-f 每次启动都重写握手文件 → 每局游戏都拿到
@@ -238,6 +255,7 @@ object X11ResolutionLink {
         // 后能立刻看到 X11 是否接收到分辨率（之前握手失败只有黑边一个症状，
         // 无从判断是终端侧没写还是 App 侧没应用）。
         val toastKey = "$mode:$exact:$fromGame"
+        if (manual) lastToastKey = toastKey
         if (fromGame && !manual && toastKey != lastToastKey && activeView != null) {
             lastToastKey = toastKey
             mainHandler.post {
@@ -256,6 +274,7 @@ object X11ResolutionLink {
         mainHandler.post {
             activeView?.let { v ->
                 try {
+                    v.reloadPreferences(prefs)
                     v.regenerate()
                     v.requestLayout()
                 } catch (e: Exception) {
@@ -266,7 +285,7 @@ object X11ResolutionLink {
     }
 
     /** 供控制条手动切换回"跟随窗口"。 */
-    fun setNative() = apply("native", manual = true)
+    fun setNative() = apply("native fitwin", manual = true)
 
     /** 供控制条手动设置固定分辨率。 */
     fun setExact(w: Int, h: Int) = apply("${w}x${h}", manual = true)

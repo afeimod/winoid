@@ -1,0 +1,50 @@
+name: Box64 Bionic (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      box64_ref:
+        description: Box64 tag or branch (Android NDK aarch64 Bionic)
+        type: string
+        required: true
+        default: v0.4.4
+permissions:
+  contents: read
+concurrency:
+  group: box64-bionic-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      BOX64_REF: ${{ inputs.box64_ref }}
+      CCACHE_MAXSIZE: 2G
+      ZSTD_NBTHREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/bionic-host
+      - name: Build and verify Bionic Box64 with dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/wine-arm64ec/build-component.py box64 --ref "$BOX64_REF" 2>&1 | tee build/ci-logs/box64-build.log
+          (cd build/bionic-dist && sha256sum --check --strict ./*.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Winoid-Box64-aarch64-bionic
+          path: build/bionic-dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Upload build and configure logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Winoid-Box64-bionic-logs
+          path: |
+            build/ci-logs/
+            build/bionic-components/box64/**/config.log
+            build/bionic-components/box64/**/meson-logs/*.txt
+            build/bionic-components/box64/**/CMakeFiles/CMake*.log
+          if-no-files-found: warn
+          retention-days: 14

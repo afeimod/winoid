@@ -1,0 +1,15 @@
+diff --git a/programs/wineboot/wineboot.c b/programs/wineboot/wineboot.c
+--- a/programs/wineboot/wineboot.c
++++ b/programs/wineboot/wineboot.c
+@@ -379,6 +379,11 @@ static UINT64 read_tsc_frequency(void)
+ 
+ #elif defined(__aarch64__)
+ 
++/* XSAVE describes x86 state and has no native ARM64 configuration. */
++static void initialize_xstate_features(struct _KUSER_SHARED_DATA *data)
++{
++}
++
+ static UINT64 read_tsc_frequency(void)
+ {
+     UINT64 tsc_frequency;

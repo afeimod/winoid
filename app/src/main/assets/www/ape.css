@@ -210,3 +210,20 @@
 .linux-ape-window{box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:8px;padding:12px;overflow:auto}
 .linux-ape-window p{margin:0}.linux-ape-window .arm64-actions{display:flex;flex-wrap:wrap;gap:6px}
 .linux-ape-log{flex:1;min-height:140px;margin:0;padding:10px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:#0b1220;color:#d1e7dc;font:12px/1.5 monospace}
+.linux-ape-window.linux-native{gap:4px;padding:4px;overflow:hidden}
+.linux-native .arm64-actions{align-items:center;gap:4px;flex-shrink:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.linux-native .arm64-actions>*{flex:none;white-space:nowrap}
+.linux-native .arm64-actions select{width:auto;max-width:185px}
+.linux-native .linux-frame-info{margin-inline-start:auto;font-size:12px;font-variant-numeric:tabular-nums;padding-inline:4px}
+.linux-native .arm64-actions button{min-width:0;padding:3px 8px}
+.linux-ape-window [hidden]{display:none!important}
+.linux-texture{flex:1;min-height:0;background:#10141d;touch-action:none;outline:none;user-select:none}
+.wine-global-settings{padding:12px;height:100%;overflow:auto;box-sizing:border-box}
+.wine-global-settings fieldset{margin:10px 0;padding:10px}
+.wine-setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:7px 0}
+.wine-setting-row>span{overflow-wrap:anywhere;min-width:0}
+.wine-setting-row>.xp-input{width:48%;min-width:100px;max-width:280px;box-sizing:border-box}
+.wine-global-settings summary{cursor:pointer;margin:10px 0}
+.linux-wine-progress{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px;flex:none}
+.linux-wine-progress[hidden]{display:none}
+.linux-wine-progress progress{width:160px;height:16px}

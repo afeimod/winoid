@@ -163,6 +163,7 @@
     source.before(host);host.append(source,proxy);source.classList.add('xp-control-source');source.tabIndex=-1;source.setAttribute('aria-hidden','true');
     if(isSelect){proxy.setAttribute('role','combobox');proxy.setAttribute('aria-haspopup','listbox');proxy.setAttribute('aria-expanded','false');proxy.onkeydown=ev=>selectKey(ev,source,proxy);}
     function sync() {
+      host.hidden=source.hidden;
       proxy.disabled=source.disabled || source.readOnly;
       proxy.setAttribute('aria-label',label(source));
       if(isSelect) { proxy.textContent=[...source.selectedOptions].map(o=>o.label).join(', '); }

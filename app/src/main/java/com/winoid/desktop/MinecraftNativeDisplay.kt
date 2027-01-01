@@ -227,12 +227,20 @@ internal class MinecraftNativeDisplay(private val activity: ComponentActivity, p
                     check(ok[0]!=0) { GLES20.glGetShaderInfoLog(s) }; return s
                 }
                 val vs=shader(GLES20.GL_VERTEX_SHADER,"attribute vec2 p; varying vec2 uv; void main(){ gl_Position=vec4(p,0.,1.); uv=(p+1.)*.5; }")
-                val fs=shader(GLES20.GL_FRAGMENT_SHADER,"precision mediump float; varying vec2 uv; uniform sampler2D frame; void main(){ gl_FragColor=texture2D(frame,uv); }")
+                val fs=shader(GLES20.GL_FRAGMENT_SHADER,"precision highp float; varying vec2 uv; uniform sampler2D frame; void main(){ gl_FragColor=texture2D(frame,uv); }")
                 val program=GLES20.glCreateProgram(); GLES20.glAttachShader(program,vs); GLES20.glAttachShader(program,fs); GLES20.glLinkProgram(program)
                 val linked=IntArray(1); GLES20.glGetProgramiv(program,GLES20.GL_LINK_STATUS,linked,0); check(linked[0]!=0)
                 GLES20.glDeleteShader(vs); GLES20.glDeleteShader(fs); GLES20.glUseProgram(program)
                 val vertices=ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().put(floatArrayOf(-1f,-1f,1f,-1f,-1f,1f,1f,1f)).apply { flip() }
-                val p=GLES20.glGetAttribLocation(program,"p"); GLES20.glEnableVertexAttribArray(p); GLES20.glVertexAttribPointer(p,2,GLES20.GL_FLOAT,false,0,vertices)
+                // Keep the quad on the GPU. Client-side pointers would outlive
+                // the local direct buffer across GC and surface reattachments.
+                val quad=IntArray(1)
+                GLES20.glGenBuffers(1,quad,0)
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,quad[0])
+                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER,32,vertices,GLES20.GL_STATIC_DRAW)
+                val p=GLES20.glGetAttribLocation(program,"p")
+                GLES20.glEnableVertexAttribArray(p)
+                GLES20.glVertexAttribPointer(p,2,GLES20.GL_FLOAT,false,0,0)
                 val names=IntArray(1); GLES20.glGenTextures(1,names,0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,names[0])
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR)
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR)

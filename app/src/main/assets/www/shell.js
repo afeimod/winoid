@@ -168,7 +168,7 @@
     const title = element('span','xp-title',options.title || ''); bar.append(title);
     if (options.titlebarContent instanceof Node) bar.append(options.titlebarContent);
     const controls = element('div','window-controls');
-    if (typeof options.windowMenuItems === 'function') {
+    if (typeof options.windowMenuItems === 'function' || XP.openWineSettings) {
       const menu = element('button','win-menu','☰'); menu.type = 'button';
       menu.title = t('应用窗口菜单','App window menu'); menu.setAttribute('aria-label',menu.title); controls.append(menu);
     }
@@ -187,6 +187,19 @@
     const win = {id,el,body,task,title,box,options,minimized:false,maximized:false,desktopFullscreen:false,fullscreenRestore:null,
       focus(){focusWindow(win);},
       setTitle(value){title.textContent=value;task.lastElementChild.textContent=value;task.title=value;el.setAttribute('aria-label',value);},
+      setContentSize(width,height,inset={}){
+        width=Number(width);height=Number(height);
+        if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)return;
+        const chrome=contentFrame(win),area=bounds();
+        const frame={width:chrome.width+(Number(inset.width)||0),height:chrome.height+(Number(inset.height)||0)};
+        const scale=Math.min(1,Math.max(1,area.width-frame.width)/width,Math.max(1,area.height-frame.height)/height);
+        const box={...win.box,width:width*scale+frame.width,height:height*scale+frame.height};
+        box.x=clamp(box.x,0,Math.max(0,area.width-box.width));
+        box.y=clamp(box.y,0,Math.max(0,area.height-box.height));
+        if(win.maximized||win.desktopFullscreen)win.restoreBox=box;
+        else setGeometry(win,box);
+        document.dispatchEvent(new CustomEvent('xp:windowchange',{detail:{id:win.id}}));
+      },
       setContentAspect(value){
         const ratio=Number(value),previous=Number(options.contentAspect);
         if(!Number.isFinite(ratio)||ratio<=0)return options.contentAspect;
@@ -236,7 +249,7 @@
     if(options.resizable!==false&&!options.modal){for(const side of ['n','s','e','w','nw','ne','sw','se']){const handle=element('div',`resize-handle resize-${side}`);el.append(handle);handle.addEventListener('pointerdown',event=>{if(event.button!==0||win.maximized)return;event.preventDefault();event.stopPropagation();capturePointer(event);focusWindow(win);drag={type:'resize',win,side,start:localPoint(event),box:{...win.box},pointerId:event.pointerId};});}el.append(element('div','resize-grip'));}
     if(options.activate===false&&!options.modal){el.style.zIndex=++zIndex;task.setAttribute('aria-selected','false');}else{closeStartMenu();hideContextMenu();focusWindow(win);}return win;
   }
-  function showWindowMenu(win,x,y){const items=[];if(typeof win.options.windowMenuItems==='function'){const custom=win.options.windowMenuItems(win);if(Array.isArray(custom)&&custom.length)items.push(...custom,{separator:true});}items.push({label:win.desktopFullscreen?t('退出全屏','Exit Full Screen'):t('还原','Restore'),disabled:!win.desktopFullscreen&&!win.maximized&&!win.minimized,action:()=>win.desktopFullscreen?win.setDesktopFullscreen(false):win.minimized?focusWindow(win):win.maximize()},{label:t('改变大小','Size'),disabled:win.desktopFullscreen||win.maximized||win.minimized||win.options.resizable===false||!!win.options.modal,action:event=>startWindowSizing(win,event)},{label:t('最小化','Minimize'),disabled:win.minimized||!!win.options.modal,action:()=>win.minimize()},{label:t('最大化','Maximize'),disabled:win.desktopFullscreen||win.maximized||win.options.resizable===false||!!win.options.modal,action:()=>win.maximize()},{separator:true},{label:t('关闭','Close')+'     Alt+F4',action:()=>win.close()});showContextMenu(x,y,items);}
+  function showWindowMenu(win,x,y){const items=[];if(typeof win.options.windowMenuItems==='function'){const custom=win.options.windowMenuItems(win);if(Array.isArray(custom)&&custom.length)items.push(...custom,{separator:true});}if(XP.openWineSettings)items.push({label:t('Wine 全局配置','Wine global settings'),action:()=>XP.openWineSettings()},{separator:true});items.push({label:win.desktopFullscreen?t('退出全屏','Exit Full Screen'):t('还原','Restore'),disabled:!win.desktopFullscreen&&!win.maximized&&!win.minimized,action:()=>win.desktopFullscreen?win.setDesktopFullscreen(false):win.minimized?focusWindow(win):win.maximize()},{label:t('改变大小','Size'),disabled:win.desktopFullscreen||win.maximized||win.minimized||win.options.resizable===false||!!win.options.modal,action:event=>startWindowSizing(win,event)},{label:t('最小化','Minimize'),disabled:win.minimized||!!win.options.modal,action:()=>win.minimize()},{label:t('最大化','Maximize'),disabled:win.desktopFullscreen||win.maximized||win.options.resizable===false||!!win.options.modal,action:()=>win.maximize()},{separator:true},{label:t('关闭','Close')+'     Alt+F4',action:()=>win.close()});showContextMenu(x,y,items);}
   function startWindowSizing(win,event){
     if(!windows.has(win.id)||win.maximized||win.minimized||win.options.resizable===false||win.options.modal)return;
     finishDesktopDrag(true);clearTrackpad();overlayPointer=null;focusWindow(win);
@@ -590,14 +603,16 @@
   for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])screen.addEventListener(type,event=>{if(event.pointerType==='touch'&&getSetting('inputMode','direct')==='trackpad'&&!event.target.closest?.('.pvz-screen,.mc-screen')){event.stopImmediatePropagation();event.preventDefault();}},{capture:true,passive:false});
   function renderCursor(){const img=$('#virtual-cursor');img.style.left=cursor.x+'px';img.style.top=cursor.y+'px';updateCursor(pointerTarget());}
   function pointerTarget(){return document.elementFromPoint(cursor.x*desktopScale,cursor.y*desktopScale);}
-  function mouseRoute(target,button=0){if(isGameTouchTarget(target))return 'dom';if(drag?.menuSizing||target?.closest('.resize-handle')||target?.matches('.xp-window:not(.maximized)')&&target.querySelector('.resize-handle'))return 'dom';return target?.closest('.xp-native-viewport')?'viewport':XP.deviceInfo?.trustedPointer&&button===0&&!target?.closest('.app-ie-viewport')?'native':'dom';}
+  function mouseRoute(target,button=0){if(isGameTouchTarget(target)||target?.closest('.linux-texture'))return 'dom';if(drag?.menuSizing||target?.closest('.resize-handle')||target?.matches('.xp-window:not(.maximized)')&&target.querySelector('.resize-handle'))return 'dom';return target?.closest('.xp-native-viewport')?'viewport':XP.deviceInfo?.trustedPointer&&button===0&&!target?.closest('.app-ie-viewport')?'native':'dom';}
   function dispatchMouse(type,button=0,target,buttons,route,gestureId=0){
     target=target||pointerTarget();if(!target)return;route=route||mouseRoute(target,button);
     if(route==='viewport'){target.dispatchEvent(new CustomEvent('xp:desktop-pointer',{bubbles:true,cancelable:true,detail:{type:type.replace('pointer',''),x:cursor.x*desktopScale,y:cursor.y*desktopScale,button,buttons:buttons??(type==='pointerdown'?1:0),pointerId:999}}));return;}
     if(route==='native'){if(type==='pointercancel')cancelledNativePointer={target,until:performance.now()+2000};nativeMessage({type:'desktopInput',action:'domPointer',x:cursor.x*desktopScale,y:cursor.y*desktopScale,eventType:type.replace('pointer',''),...(gestureId>0?{gestureId}:{})});return;}
     const values={bubbles:true,cancelable:true,clientX:cursor.x*desktopScale,clientY:cursor.y*desktopScale,button,buttons:buttons??(type==='pointerup'||type==='pointercancel'?0:type==='pointerdown'?(button===2?2:1):0),pointerId:999,pointerType:'mouse',isPrimary:true};target.dispatchEvent(new PointerEvent(type,values));
   }
-  function dispatchClick(button=0){if(drag?.menuSizing){finishDesktopDrag(button===2);return;}const target=pointerTarget();if(!target)return;if(button===0&&XP.deviceInfo?.trustedPointer&&!isGameTouchTarget(target)&&!target.closest('.app-ie-viewport,.xp-native-viewport')){nativeMessage({type:'desktopInput',action:'domPointer',eventType:'click',x:cursor.x*desktopScale,y:cursor.y*desktopScale});lastTap={target,time:Date.now()};return;}const args={bubbles:true,cancelable:true,clientX:cursor.x*desktopScale,clientY:cursor.y*desktopScale,button};if(button===2){lastTap=null;pulseCursor(target,args.clientX,args.clientY,2);target.dispatchEvent(new MouseEvent('contextmenu',args));return;}if(target.closest('.app-ie-viewport,.xp-native-viewport')){target.dispatchEvent(new CustomEvent('xp:desktop-pointer',{bubbles:true,cancelable:true,detail:{type:'click',x:args.clientX,y:args.clientY,button:0,buttons:0}}));lastTap={target,time:Date.now()};return;}dispatchMouse('pointerdown',0,target);dispatchMouse('pointerup',0,target);target.dispatchEvent(new MouseEvent('click',{...args,detail:1}));if(lastTap&&Date.now()-lastTap.time<500&&lastTap.target===target){target.dispatchEvent(new MouseEvent('dblclick',{...args,detail:2}));lastTap=null;}else lastTap={target,time:Date.now()};if(target.matches('input,textarea,select,[contenteditable]'))target.focus();}
+  function dispatchClick(button=0){if(drag?.menuSizing){finishDesktopDrag(button===2);return;}const target=pointerTarget();if(!target)return;
+    if(target.closest('.linux-texture')){lastTap=null;target.dispatchEvent(new CustomEvent('xp:desktop-pointer',{bubbles:true,detail:{type:'click',x:cursor.x*desktopScale,y:cursor.y*desktopScale,button}}));return;}
+    if(button===0&&XP.deviceInfo?.trustedPointer&&!isGameTouchTarget(target)&&!target.closest('.app-ie-viewport,.xp-native-viewport')){nativeMessage({type:'desktopInput',action:'domPointer',eventType:'click',x:cursor.x*desktopScale,y:cursor.y*desktopScale});lastTap={target,time:Date.now()};return;}const args={bubbles:true,cancelable:true,clientX:cursor.x*desktopScale,clientY:cursor.y*desktopScale,button};if(button===2){lastTap=null;pulseCursor(target,args.clientX,args.clientY,2);target.dispatchEvent(new MouseEvent('contextmenu',args));return;}if(target.closest('.app-ie-viewport,.xp-native-viewport')){target.dispatchEvent(new CustomEvent('xp:desktop-pointer',{bubbles:true,cancelable:true,detail:{type:'click',x:args.clientX,y:args.clientY,button:0,buttons:0}}));lastTap={target,time:Date.now()};return;}dispatchMouse('pointerdown',0,target);dispatchMouse('pointerup',0,target);target.dispatchEvent(new MouseEvent('click',{...args,detail:1}));if(lastTap&&Date.now()-lastTap.time<500&&lastTap.target===target){target.dispatchEvent(new MouseEvent('dblclick',{...args,detail:2}));lastTap=null;}else lastTap={target,time:Date.now()};if(target.matches('input,textarea,select,[contenteditable]'))target.focus();}
   function trackpadContext(state){if(touchState!==state||state.context||state.cancelled||state.moved)return;state.context=true;dispatchClick(2);}
   function trackpadRelease(state,cancel=false){
     if(!state?.held)return;const target=state.dragTarget,route=state.dragRoute;state.held=false;state.dragTarget=null;state.dragRoute=null;
@@ -657,17 +672,18 @@
   let directTouch=null,directClickSuppression=null;
   // Pinball needs simultaneous held controls; its play surface owns those contacts.
   const isGameTouchTarget=target=>!!target?.closest?.('.pinball-board,.pinball-controls,.pvz-screen,.mc-screen');
+  const ownsDirectTouch=target=>isGameTouchTarget(target)||!!target?.closest?.('.linux-texture');
   function resetDirectTouch(){directTouch=null;directClickSuppression=null;}
   screen.addEventListener('pointerdown',event=>{
-    const gameContact=isGameTouchTarget(event.target)&&(!directTouch||directTouch.game);
-    if(event.pointerType==='touch'&&getSetting('inputMode','direct')==='direct'&&event.isPrimary===false&&!gameContact){event.preventDefault();event.stopImmediatePropagation();}
+    const owned=ownsDirectTouch(event.target)&&(!directTouch||directTouch.owned);
+    if(event.pointerType==='touch'&&getSetting('inputMode','direct')==='direct'&&event.isPrimary===false&&!owned){event.preventDefault();event.stopImmediatePropagation();}
   },{capture:true,passive:false});
   screen.addEventListener('touchstart',event=>{
     if(getSetting('inputMode','direct')!=='direct')return;
     const points=[...event.touches];
-    if(!directTouch){const p=points[0];if(!p)return;directClickSuppression=null;directTouch={target:event.target,x:p.clientX,y:p.clientY,time:Date.now(),game:isGameTouchTarget(event.target),two:false,moved:false,cancelled:false};}
+    if(!directTouch){const p=points[0];if(!p)return;directClickSuppression=null;directTouch={target:event.target,x:p.clientX,y:p.clientY,time:Date.now(),owned:ownsDirectTouch(event.target),two:false,moved:false,cancelled:false};}
     const state=directTouch;
-    if(state.game)return;
+    if(state.owned)return;
     if(points.length>=2){
       event.preventDefault();
       if(!state.two){
@@ -680,7 +696,7 @@
     }
   },{capture:true,passive:false});
   screen.addEventListener('touchmove',event=>{
-    if(!directTouch||directTouch.game||getSetting('inputMode','direct')!=='direct')return;
+    if(!directTouch||directTouch.owned||getSetting('inputMode','direct')!=='direct')return;
     const state=directTouch,points=[...event.touches];
     if(state.two){event.preventDefault();if(points.some(p=>{const start=state.points.find(s=>s.id===p.identifier);return !start||Math.hypot(p.clientX-start.x,p.clientY-start.y)>MOVE_SLOP;}))state.moved=true;}
     else if(points[0]&&Math.hypot(points[0].clientX-state.x,points[0].clientY-state.y)>MOVE_SLOP)state.moved=true;
@@ -688,7 +704,7 @@
   screen.addEventListener('touchend',event=>{
     if(!directTouch||getSetting('inputMode','direct')!=='direct')return;
     const state=directTouch;
-    if(state.game){if(!event.touches.length)directTouch=null;return;}
+    if(state.owned){if(!event.touches.length)directTouch=null;return;}
     if(state.two){event.preventDefault();directClickSuppression={target:state.target,until:Date.now()+700};}
     if(event.touches.length)return;
     directTouch=null;

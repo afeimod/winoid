@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LinBox</string>
+    <string name="app_desc">Termux terminal + X11 graphics for Android</string>
+
+    <!-- ========== Termux 终端移植（terminal-view, Apache-2.0） ========== -->
+    <string name="paste_text">粘贴</string>
+    <string name="copy_text">复制</string>
+    <string name="text_selection_more">更多…</string>
+</resources>

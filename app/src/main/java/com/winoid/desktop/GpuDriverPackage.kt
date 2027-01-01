@@ -11,7 +11,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.ZipInputStream
 
-/** Driver ZIP / tar+zstd packages contain code: bound extraction and check the Android ARM64 ABI. */
+/** Bound driver extraction and record ARM64 libc compatibility without rewriting code. */
 internal object GpuDriverPackage {
     private const val MAX_FILE_BYTES = 64L * 1024 * 1024
     private const val MAX_TOTAL_BYTES = 128L * 1024 * 1024
@@ -122,16 +122,16 @@ internal object GpuDriverPackage {
             }
             val library=json.getString("libraryName")
             val primary = libraryFile(destination, library)
+            val primaryBytes = primary.readBytes()
             val minApi=maxOf(28,json.optInt("minApi",28))
-            require(api>=minApi) { "gpu_driver_android_version" }
+            require(isGlibc(primaryBytes) || api>=minApi) { "gpu_driver_android_version" }
             val libraries=destination.walkTopDown().filter { it.isFile && ".so" in it.name }.toList()
             require(libraries.isNotEmpty()) { "gpu_driver_library_missing" }
-            libraries.filter { it != primary }.forEach { validateElf(it.readBytes()) }
-            val primaryBytes = primary.readBytes()
-            val info = GpuDriverElf.inspect(primaryBytes)
+            libraries.filter { it != primary }.forEach { validateElf(it.readBytes(), bionicOnly = false) }
+            val info = GpuDriverElf.inspect(primaryBytes, bionicOnly = false)
             val wrapper = "vk_icdGetInstanceProcAddr" in info.exports && "vkGetInstanceProcAddr" !in info.exports
             require(!inferred || wrapper) { "gpu_driver_wrapper_entry_missing" }
-            val loader = if (wrapper) "wrapper" else "adrenotools"
+            val loader = if (isGlibc(primaryBytes)) "glibc" else if (wrapper) "wrapper" else "adrenotools"
             val hash = java.security.MessageDigest.getInstance("SHA-256").digest(primaryBytes)
                 .joinToString("") { "%02x".format(it) }
             if (inferred) json.put("name", "Vulkan Wrapper · " + hash.take(12))
@@ -142,12 +142,16 @@ internal object GpuDriverPackage {
         } catch(error: Exception) { destination.deleteRecursively(); throw error }
     }
 
-    fun validateElf(data: ByteArray) {
+    private fun isGlibc(data: ByteArray): Boolean {
+        val text = String(data, Charsets.ISO_8859_1)
+        return text.contains("libc.so.6\u0000") || text.contains("ld-linux-aarch64.so.1\u0000") || text.contains("GLIBC_2.")
+    }
+
+    fun validateElf(data: ByteArray, bionicOnly: Boolean = true) {
         require(data.size>=64 && data[0]==0x7f.toByte() && data[1]=='E'.code.toByte() &&
             data[2]=='L'.code.toByte() && data[3]=='F'.code.toByte() && data[4]==2.toByte() && data[5]==1.toByte()) { "gpu_driver_elf64_required" }
         val b=ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         require(b.getShort(18).toInt()==183 && b.getShort(16).toInt()==3) { "gpu_driver_arm64_required" }
-        val text=String(data,Charsets.ISO_8859_1)
-        require(!text.contains("libc.so.6\u0000") && !text.contains("ld-linux-aarch64.so.1\u0000") && !text.contains("GLIBC_2.")) { "gpu_driver_bionic_required" }
+        require(!bionicOnly || !isGlibc(data)) { "gpu_driver_bionic_required" }
     }
 }

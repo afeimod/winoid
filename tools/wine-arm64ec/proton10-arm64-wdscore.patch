@@ -1,0 +1,138 @@
+--- a/dlls/wdscore/wdscore.spec
++++ b/dlls/wdscore/wdscore.spec
+@@ -1,69 +1,69 @@
+-@ stub ??0?$CDynamicArray@EPAE@@QAE@I@Z
+-@ stub ??0?$CDynamicArray@EPAUSkey@@@@QAE@I@Z
+-@ stub ??0?$CDynamicArray@EPAUSValue@@@@QAE@I@Z
+-@ stub ??0?$CDynamicArray@GPAG@QAE@I@Z
+-@ stub ??0?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAE@I@Z
+-@ stub ??0?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAE@I@Z
+-@ stub ??0?$CDynamicArray@_KPA_K@@QAE@I@Z
+-@ stub ??1?$CDynamicArray@EPAE@@QAE@XZ
+-@ stub ??1?$CDynamicArray@EPAUSKey@@@@QAE@XZ
+-@ stub ??1?$CDynamicArray@EPAUSValue@@@@QAE@XZ
+-@ stub ??1?$CDynamicArray@GPAG@@QAE@XZ
+-@ stub ??1?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAE@XZ
+-@ stub ??1?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAE@XZ
+-@ stub ??4?$CDynamicArray@_KPA_K@@QAE@XZ
+-@ stub ??4?$CDynamicArray@EPAE@@QAEAAV@ABV@@Z
+-@ stub ??4?$CDynamicArray@EPAUSKey@@@@@QAEAAV0@ABV0@@Z
+-@ stub ??4?$CDynamicArray@EPAUSValue@@@@@QAEAAV0@ABV0@@Z
+-@ stub ??4?$CDynamicArray@GPAG@@QAEAAV@ABV@@Z
+-@ stub ??4?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAEAAV@ABV@@Z
+-@ stub ??4?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEAAV@ABV@@Z
+-@ stub ??4?$CDynamicArray@_KPA_K@@QAEAAV@ABV@@Z
+-@ stub ??A?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAEAAPAUSEnumBinContext@@I@Z
+-@ stub ??A?$CDynamicArray@_KPA_K@QAEAA_KI@Z
+-@ stub ??B?$CDynamicArray@EPAUSKey@@@@@QBEPAUSKey@@XZ
+-@ stub ??B?$CDynamicArray@EPAUSValue@@@@@QBEPAUSValue@@XZ
+-@ stub ??B?$CDynamicArray@GPAG@@QBEPAGXZ
+-@ stub ??C?$CDynamicArray@EPAUSKey@@@@@QBEPAUSKey@@XZ
+-@ stub ??C?$CDynamicArray@EPAUSValue@@@@@QBEPAUSValue@@XZ
+-@ stub ??_F?$CDynamicArray@EPAE@@QAEXXZ
+-@ stub ??_F?$CDynamicArray@EPAUSKey@@@@@QAEXXZ
+-@ stub ??_F?$CDynamicArray@EPAUSValue@@@@@QAEXXZ
+-@ stub ??_F?$CDynamicArray@GPAG@@QAEXXZ
+-@ stub ??_F?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAEXXZ
+-@ stub ??_F?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEXXZ
+-@ stub ??_F?$CDynamicArray@_KPA_K@@QAEXXZ
+-@ stub ?Add@?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAEHAAPAUSEnumBinContext@@@Z
+-@ stub ?Add@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEHAAUSKeeperEntry@CBlackboardFactory@@@Z
+-@ stub ?Add@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEHAAUSKeeperEntry@CBlackboardFactory@@AAI@Z
+-@ stub ?Add@?$CDynamicArray@_KPA_K@@QAEHAA_K@Z
+-@ stub ?ElementAt@?$CDynamicArray@GPAG@@QAEAAGI@Z
+-@ stub ?ElementAt@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEHAAUSKeeperEntry@CBlackboardFactory@@I@Z
+-@ stub ?GetBuffer@?$CDynamicArray@EPAE@@QAEPAEI@Z
+-@ stub ?GetBuffer@?$CDynamicArray@EPAUSValue@@@@QAEPAUSValue@@I@Z
+-@ stub ?GetBuffer@?$CDynamicArray@GPAG@@QAEPAGI@Z
+-@ stub ?GetSize@?$CDynamicArray@EPAE@@QBEIXZ
+-@ stub ?GetSize@?$CDynamicArray@@GPAG@@QBEIXZ
+-@ stub ?GetSize@?$CDynamicArray@@PAUSEnumBinContext@@PAPAU1@@@QBEIXZ
+-@ stub ?GetSize@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QBEIXZ
+-@ stub ?GetSize@?$CDynamicArray@_KPA_K@@QBEIXZ
+-@ stub ?Init@?$CDynamicArray@EPAE@@QBEIXZ
+-@ stub ?Init@?$CDynamicArray@EPAUSKey@@@@IAEXI@Z
+-@ stub ?Init@?$CDynamicArray@EPAUSValue@@@@IAEXI@Z
+-@ stub ?Init@?$CDynamicArray@GPAG@@IAEXI@Z
+-@ stub ?Init@?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@IAEXI@Z
+-@ stub ?Init@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@IAEXI@Z
+-@ stub ?Init@?$CDynamicArray@_KPA_K@@IAEXI@Z
+-@ stub ?RemoveAll@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEXXZ
+-@ stub ?RemoveAll@?$CDynamicArray@_KPA_K@@QAEXXZ
+-@ stub ?RemoveItemFromTail@?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAEXXZ
+-@ stub ?SetSize@?$CDynamicArray@EPAE@@QAEHK@Z
+-@ stub ?SetSize@?$CDynamicArray@EPAUSKey@@@@QAEHK@Z
+-@ stub ?SetSize@?$CDynamicArray@EPAUSValue@@@@QAEHK@Z
+-@ stub ?SetSize@?$CDynamicArray@GPAG@@QAEHK@Z
+-@ stub ?SetSize@?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAEHK@Z
+-@ stub ?SetSize@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEHK@Z
+-@ stub ?SetSize@?$CDynamicArray@_KPA_K@@AEHK@Z
++@ stub -arch=i386 ??0?$CDynamicArray@EPAE@@QAE@I@Z
++@ stub -arch=i386 ??0?$CDynamicArray@EPAUSkey@@@@QAE@I@Z
++@ stub -arch=i386 ??0?$CDynamicArray@EPAUSValue@@@@QAE@I@Z
++@ stub -arch=i386 ??0?$CDynamicArray@GPAG@QAE@I@Z
++@ stub -arch=i386 ??0?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAE@I@Z
++@ stub -arch=i386 ??0?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAE@I@Z
++@ stub -arch=i386 ??0?$CDynamicArray@_KPA_K@@QAE@I@Z
++@ stub -arch=i386 ??1?$CDynamicArray@EPAE@@QAE@XZ
++@ stub -arch=i386 ??1?$CDynamicArray@EPAUSKey@@@@QAE@XZ
++@ stub -arch=i386 ??1?$CDynamicArray@EPAUSValue@@@@QAE@XZ
++@ stub -arch=i386 ??1?$CDynamicArray@GPAG@@QAE@XZ
++@ stub -arch=i386 ??1?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAE@XZ
++@ stub -arch=i386 ??1?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAE@XZ
++@ stub -arch=i386 ??4?$CDynamicArray@_KPA_K@@QAE@XZ
++@ stub -arch=i386 ??4?$CDynamicArray@EPAE@@QAEAAV@ABV@@Z
++@ stub -arch=i386 ??4?$CDynamicArray@EPAUSKey@@@@@QAEAAV0@ABV0@@Z
++@ stub -arch=i386 ??4?$CDynamicArray@EPAUSValue@@@@@QAEAAV0@ABV0@@Z
++@ stub -arch=i386 ??4?$CDynamicArray@GPAG@@QAEAAV@ABV@@Z
++@ stub -arch=i386 ??4?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAEAAV@ABV@@Z
++@ stub -arch=i386 ??4?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEAAV@ABV@@Z
++@ stub -arch=i386 ??4?$CDynamicArray@_KPA_K@@QAEAAV@ABV@@Z
++@ stub -arch=i386 ??A?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAEAAPAUSEnumBinContext@@I@Z
++@ stub -arch=i386 ??A?$CDynamicArray@_KPA_K@QAEAA_KI@Z
++@ stub -arch=i386 ??B?$CDynamicArray@EPAUSKey@@@@@QBEPAUSKey@@XZ
++@ stub -arch=i386 ??B?$CDynamicArray@EPAUSValue@@@@@QBEPAUSValue@@XZ
++@ stub -arch=i386 ??B?$CDynamicArray@GPAG@@QBEPAGXZ
++@ stub -arch=i386 ??C?$CDynamicArray@EPAUSKey@@@@@QBEPAUSKey@@XZ
++@ stub -arch=i386 ??C?$CDynamicArray@EPAUSValue@@@@@QBEPAUSValue@@XZ
++@ stub -arch=i386 ??_F?$CDynamicArray@EPAE@@QAEXXZ
++@ stub -arch=i386 ??_F?$CDynamicArray@EPAUSKey@@@@@QAEXXZ
++@ stub -arch=i386 ??_F?$CDynamicArray@EPAUSValue@@@@@QAEXXZ
++@ stub -arch=i386 ??_F?$CDynamicArray@GPAG@@QAEXXZ
++@ stub -arch=i386 ??_F?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAEXXZ
++@ stub -arch=i386 ??_F?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEXXZ
++@ stub -arch=i386 ??_F?$CDynamicArray@_KPA_K@@QAEXXZ
++@ stub -arch=i386 ?Add@?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAEHAAPAUSEnumBinContext@@@Z
++@ stub -arch=i386 ?Add@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEHAAUSKeeperEntry@CBlackboardFactory@@@Z
++@ stub -arch=i386 ?Add@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEHAAUSKeeperEntry@CBlackboardFactory@@AAI@Z
++@ stub -arch=i386 ?Add@?$CDynamicArray@_KPA_K@@QAEHAA_K@Z
++@ stub -arch=i386 ?ElementAt@?$CDynamicArray@GPAG@@QAEAAGI@Z
++@ stub -arch=i386 ?ElementAt@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEHAAUSKeeperEntry@CBlackboardFactory@@I@Z
++@ stub -arch=i386 ?GetBuffer@?$CDynamicArray@EPAE@@QAEPAEI@Z
++@ stub -arch=i386 ?GetBuffer@?$CDynamicArray@EPAUSValue@@@@QAEPAUSValue@@I@Z
++@ stub -arch=i386 ?GetBuffer@?$CDynamicArray@GPAG@@QAEPAGI@Z
++@ stub -arch=i386 ?GetSize@?$CDynamicArray@EPAE@@QBEIXZ
++@ stub -arch=i386 ?GetSize@?$CDynamicArray@@GPAG@@QBEIXZ
++@ stub -arch=i386 ?GetSize@?$CDynamicArray@@PAUSEnumBinContext@@PAPAU1@@@QBEIXZ
++@ stub -arch=i386 ?GetSize@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QBEIXZ
++@ stub -arch=i386 ?GetSize@?$CDynamicArray@_KPA_K@@QBEIXZ
++@ stub -arch=i386 ?Init@?$CDynamicArray@EPAE@@QBEIXZ
++@ stub -arch=i386 ?Init@?$CDynamicArray@EPAUSKey@@@@IAEXI@Z
++@ stub -arch=i386 ?Init@?$CDynamicArray@EPAUSValue@@@@IAEXI@Z
++@ stub -arch=i386 ?Init@?$CDynamicArray@GPAG@@IAEXI@Z
++@ stub -arch=i386 ?Init@?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@IAEXI@Z
++@ stub -arch=i386 ?Init@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@IAEXI@Z
++@ stub -arch=i386 ?Init@?$CDynamicArray@_KPA_K@@IAEXI@Z
++@ stub -arch=i386 ?RemoveAll@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEXXZ
++@ stub -arch=i386 ?RemoveAll@?$CDynamicArray@_KPA_K@@QAEXXZ
++@ stub -arch=i386 ?RemoveItemFromTail@?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAEXXZ
++@ stub -arch=i386 ?SetSize@?$CDynamicArray@EPAE@@QAEHK@Z
++@ stub -arch=i386 ?SetSize@?$CDynamicArray@EPAUSKey@@@@QAEHK@Z
++@ stub -arch=i386 ?SetSize@?$CDynamicArray@EPAUSValue@@@@QAEHK@Z
++@ stub -arch=i386 ?SetSize@?$CDynamicArray@GPAG@@QAEHK@Z
++@ stub -arch=i386 ?SetSize@?$CDynamicArray@PAUSEnumBinContext@@PAPAU1@@@QAEHK@Z
++@ stub -arch=i386 ?SetSize@?$CDynamicArray@USKeepEntry@CBlackboardFactory@@PAU12@@@QAEHK@Z
++@ stub -arch=i386 ?SetSize@?$CDynamicArray@_KPA_K@@AEHK@Z
+ @ stub WdsGetPointer
+ #@ extern g_Kernel32
+ #@ extern g_bEnableDiagnosticMode

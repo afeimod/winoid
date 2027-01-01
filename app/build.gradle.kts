@@ -29,6 +29,16 @@ val syncApeShop by tasks.registering(Sync::class) {
 }
 tasks.named("preBuild").configure { dependsOn(syncApeShop) }
 
+val packWineGlobal by tasks.registering(Exec::class) {
+    inputs.dir(rootProject.file("opt"))
+    inputs.files(rootProject.fileTree("tools/wine-global") { include("*.py", "*.sh") })
+    inputs.files(rootProject.fileTree("tools/wine-arm64ec") { include("*.sh", "dxvk.reg") })
+    outputs.dir(layout.buildDirectory.dir("wine-assets/wine-global"))
+    commandLine("python3", rootProject.file("tools/wine-global/pack.py"),
+        layout.buildDirectory.dir("wine-assets/wine-global").get().asFile)
+}
+tasks.named("preBuild").configure { dependsOn(packWineGlobal) }
+
 android {
     namespace = "com.winoid.desktop"
     compileSdk = 36
@@ -40,9 +50,9 @@ android {
         // Termux executes packages from the private prefix; Android's W^X policy
         // denies this for targetSdk >= 29. Match the supplied Linbox runtime.
         targetSdk = 28
-        versionCode = 70
+        versionCode = 76
         buildConfigField("boolean", "BUNDLE_PVZ", bundlePvz.toString())
-        versionName = "0.7.33"
+        versionName = "0.7.39"
         testInstrumentationRunner = "com.winoid.desktop.CameraPreviewInstrumentation"
         resConfigs("zh", "en")
     }
@@ -58,6 +68,7 @@ android {
     sourceSets {
         getByName("main") {
             assets.srcDir(layout.buildDirectory.dir("ape-assets"))
+            assets.srcDir(layout.buildDirectory.dir("wine-assets"))
             jniLibs.srcDir(layout.buildDirectory.dir("terminal-native"))
         }
     }
@@ -161,6 +172,19 @@ val wrapperSupportBuild = tasks.register<Exec>("buildWrapperSupport") {
         "--output", wrapperAssets.get().asFile.resolve("gpu-wrapper").absolutePath)
 }
 tasks.named("preBuild").configure { dependsOn(wrapperSupportBuild) }
+val mesaVirglAssets = layout.buildDirectory.dir("mesa-virgl-assets")
+android.sourceSets.getByName("main").assets.srcDir(mesaVirglAssets)
+val mesaVirglBuild = tasks.register<Exec>("buildMesaVirgl") {
+    inputs.dir(rootProject.file("third_party/minecraft-gpu"))
+    inputs.files("src/main/cpp/minecraft/egl-context.c", "src/main/cpp/minecraft/egl-context.h")
+    inputs.file(rootProject.file("tools/minecraft/build_mesa_virgl.py"))
+    inputs.property("androidNdkHome", providers.environmentVariable("ANDROID_NDK_HOME").orElse(""))
+    outputs.dir(mesaVirglAssets)
+    commandLine("python3", rootProject.file("tools/minecraft/build_mesa_virgl.py").absolutePath,
+        "--output", mesaVirglAssets.get().asFile.resolve("linux-mesa-virgl").absolutePath)
+}
+tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("Assets")) }
+    .configureEach { dependsOn(mesaVirglBuild) }
 android.sourceSets.getByName("main").jniLibs.srcDir(minecraftGpuOutput)
 val minecraftGpuBuild = tasks.register<Exec>("buildMinecraftGpu") {
     group = "build"

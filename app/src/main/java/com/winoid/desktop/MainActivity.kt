@@ -50,7 +50,8 @@ class MainActivity : ComponentActivity() {
         com.winoid.desktop.apps.x11.integration.X11Integration.openWindow()
         com.winoid.desktop.apps.x11.X11Startup.start(applicationContext)
     }
-    private val linuxApe by lazy { LinuxApeRuntime(applicationContext, ::openArm64Display) }
+    private lateinit var linuxDisplay: MinecraftNativeDisplay
+    private val linuxApe by lazy { LinuxApeRuntime(applicationContext, ::openArm64Display, linuxDisplay) }
     private lateinit var desktop: WebView
     private lateinit var root: DesktopInputRootLayout
     private lateinit var desktopFilePicker: DesktopFilePicker
@@ -157,6 +158,7 @@ class MainActivity : ComponentActivity() {
         linuxWindows = LinuxWindowController(this, root, desktop) { dispatchDesktopEvent("xp:linux", it) }
         pvzSurface = PvzGpuController(this, root, desktop)
         minecraftDisplay = MinecraftNativeDisplay(this, root, desktop)
+        linuxDisplay = MinecraftNativeDisplay(this, root, desktop)
         desktopInput = DesktopInputController(this, root, desktop, browserController, appWindows, linuxWindows, ::trustedDesktop)
         desktopFilePicker = DesktopFilePicker(this, ::dispatchDesktopEvent)
         configureDesktop()
@@ -314,6 +316,7 @@ class MainActivity : ComponentActivity() {
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
                 pvz.reset()
                 minecraft.reset()
+                linuxApe.reset()
                 if (::desktopInput.isInitialized) desktopInput.pause()
                 if (::systemServices.isInitialized) systemServices.cancelPending()
                 if (::embeddedCamera.isInitialized) embeddedCamera.destroySession()
@@ -392,7 +395,7 @@ class MainActivity : ComponentActivity() {
             val limit = if ((type == "musicOpen" || type == "video" && message.optString("action") == "open") && message.optString("source") == "virtual") MAX_EXPORT_BASE64 + 4096
                 else if (type in setOf("apePvz", "apeMinecraft", "apeLinux") && message.optString("action") == "chunk") 800 * 1024
                 else if (type == "apeLinux") 16 * 1024
-                else if (type in setOf("apeDownload", "browser", "browserLayout", "cameraLayout", "musicLayout", "videoLayout", "appWindowLayout", "linuxLayout", "apePvzLayout", "apeMinecraftLayout", "phone")) 16 * 1024 else 4096
+                else if (type in setOf("apeDownload", "browser", "browserLayout", "cameraLayout", "musicLayout", "videoLayout", "appWindowLayout", "linuxLayout", "apePvzLayout", "apeMinecraftLayout", "apeLinuxLayout", "phone")) 16 * 1024 else 4096
             if (type != "exportFile" && raw.length > limit) {
                 respond(reply, requestId, type, false, error = "invalid_request")
                 return
@@ -483,6 +486,10 @@ class MainActivity : ComponentActivity() {
                 }
                 "apeMinecraft" -> minecraft.handle(message) { data, error ->
                     runOnUiThread { respond(reply, requestId, type, error == null, data, error) }
+                }
+                "apeLinuxLayout" -> {
+                    linuxDisplay.layout(message)
+                    respond(reply, requestId, type, true, JSONObject())
                 }
                 "apeLinux" -> linuxApe.handle(message) { data, error ->
                     runOnUiThread { respond(reply, requestId, type, error == null, data, error) }
@@ -831,6 +838,7 @@ class MainActivity : ComponentActivity() {
         pvz.foreground = true
         minecraft.foreground = true
         if (::minecraftDisplay.isInitialized) minecraftDisplay.setPaused(false)
+        if (::linuxDisplay.isInitialized) linuxDisplay.setPaused(false)
         DesktopAppearanceState.activation++
         wirelessDebug.onResume()
         if (::desktop.isInitialized && desktop.parent != null) desktop.onResume()
@@ -855,6 +863,7 @@ class MainActivity : ComponentActivity() {
         pvz.foreground = false
         minecraft.foreground = false
         if (::minecraftDisplay.isInitialized) minecraftDisplay.setPaused(true)
+        if (::linuxDisplay.isInitialized) linuxDisplay.setPaused(true)
         if (::startupVideo.isInitialized) startupVideo.finish(notify = false)
         wirelessDebug.onPause()
         if (::phoneServices.isInitialized) phoneServices.pause()
@@ -942,7 +951,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (::pvzSurface.isInitialized) { pvz.destroy(); pvzSurface.destroy() }
         if (::minecraftDisplay.isInitialized) { minecraft.destroy(); minecraftDisplay.destroy() }
-        linuxApe.destroy()
+        if (::linuxDisplay.isInitialized) { linuxApe.destroy(); linuxDisplay.destroy() }
         ApeDownloads.records(this).unregisterOnSharedPreferenceChangeListener(apeDownloadListener)
         if (::startupVideo.isInitialized) startupVideo.finish(notify = false)
         BrowserPermissionBus.cancel()

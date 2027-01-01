@@ -187,7 +187,7 @@
   }
   function matches(pkg, expected, strictLauncher=false) {
     const a=pkg.launcher,b=expected.launcher;
-    const sameLauncher=(!a&&!b)||!!(a&&b&&['type','resource','entry','display','renderer','sha256','size','unpackedSize'].every(field=>a[field]===b[field])&&JSON.stringify(a.args)===JSON.stringify(b.args));
+    const sameLauncher=(!a&&!b)||!!(a&&b&&['type','libc','resource','entry','display','presentation','renderer','sha256','size','unpackedSize'].every(field=>a[field]===b[field])&&JSON.stringify(a.args)===JSON.stringify(b.args));
     return ['id','name','version','icon','description'].every(field => pkg[field] === expected[field]) && (!(strictLauncher||b)||sameLauncher);
   }
   async function readPackage(file) {

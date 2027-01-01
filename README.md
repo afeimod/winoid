@@ -1,5 +1,7 @@
 # winoid — Android 上的 Windows XP 风格桌面
 
+Wine 可选模块的构建入口已修正为参考 LinBox 的 Bionic ARM64EC 配方，APK 0.7.38 增加直接启动路径。旧 Wine APE 仍是 glibc 产物，新 Bionic 运行时尚待 x86_64 构建机完成构建；详见 [Bionic 修正与验证范围](docs/WINE_BIONIC_2027-01-01.md)。
+
 > 本项目是运行于 Android 的离线桌面体验，重现 Windows XP Luna 的视觉风格与常见桌面交互；**不是微软原版 Windows，也不是 Windows 虚拟机，不能运行 `.exe` 或 Win32 程序。** 部分系统能力由 Android 原生入口提供，具体范围见下文。
 
 默认界面为简体中文，可从任务栏语言按钮切换 English。桌面采用经典 Bliss 云朵壁纸、XP 图标、开始菜单、任务栏、窗口控件与复古光标素材。
@@ -100,6 +102,11 @@ Debug APK：`app/build/outputs/apk/debug/app-debug.apk`。Release 任务默认�
 ### GitHub Actions
 
 `.github/workflows/android.yml` 只有 `workflow_dispatch` 手动入口，可在 Actions 页面选择 `debug` 或 `release`。没有 push、pull request 或 schedule 自动构建触发器。工作流构建 APK、运行 Android Lint 并上传短期构建产物。
+
+`.github/workflows/wine.yml` 手动构建 Wine 11 / Proton 10 Bionic ARM64EC，默认输出可安装的 APE 和运行库归档；可选择同时构建两套。另有 `mesa-bionic.yml`、`box64-bionic.yml` 构建独立 Bionic 组件。入口、产物和安装测试步骤见 [Bionic Actions 使用说明](docs/BIONIC_ACTIONS.md)。
+
+窗口菜单中的「Wine 全局配置」为全部 Wine / Proton APE 共用，位于最小化等窗口操作上方。APK 打包 opt/ 中的语言、性能、DXVK / WineD3D、VKD3D、FEXCore / WowBox64 和中文字体配置；停止 Wine 后保存，下次启动生效。详见 [全局配置说明](tools/wine-global/README.md)。
+配套测试 APK 和 Proton 10 ARM64EC APE 的安装步骤见 [2027-01-01 使用说明](docs/WINE_GLOBAL_2027-01-01.md)。
 
 ### 本地 Web 预览与测试
 

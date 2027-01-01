@@ -55,3 +55,22 @@ test('rejects zero length block',()=>fixture(async(dir,manifest)=>{
 test('Linux payload cannot be mixed with arbitrary blocks',()=>fixture(async(dir,manifest)=>{
   await assert.rejects(pack(dir,{...manifest,launcher:{type:'linux-arm64'},blocks:['assets/data.bin']}));
 }));
+test('Bionic Wine payload retains its ABI declaration in the packed APE header',()=>fixture(async(dir,manifest)=>{
+  await mkdir(join(dir,'linux'));
+  await writeFile(join(dir,'linux/start.sh'),'#!/system/bin/sh\nexit 0\n');
+  const launcher={type:'linux-arm64',libc:'bionic',entry:'start.sh',display:'x11',renderer:'zink'};
+  await pack(dir,{...manifest,launcher});
+  const bytes=await readFile(join(dir,'test.binary.ape'));
+  const header=JSON.parse(bytes.toString('utf8',8,8+bytes.readUInt32LE(4)));
+  assert.equal(header.launcher.libc,'bionic');
+  assert.equal(header.launcher.resource,'linux.zip');
+  assert.equal(header.launcher.display,'x11');
+  for(const renderer of ['auto','zink-system','zink-custom']){
+    await pack(dir,{...manifest,launcher:{...launcher,renderer}});
+    const data=await readFile(join(dir,'test.binary.ape'));
+    assert.equal(JSON.parse(data.toString('utf8',8,8+data.readUInt32LE(4))).launcher.renderer,renderer);
+  }
+  for(const change of [{libc:'musl'},{display:'terminal'},{presentation:'x11-or-native'}]){
+    await assert.rejects(pack(dir,{...manifest,launcher:{...launcher,...change}}));
+  }
+}));

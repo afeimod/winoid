@@ -1,0 +1,26 @@
+name: Prepare Bionic cross-build host
+description: LinBox NDK r29 host tools and the Winoid Android prefix
+runs:
+  using: composite
+  steps:
+    - name: Prepare runner disk and log directory
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$(uname -m)" = x86_64
+        # These hosted-runner SDKs are unused by the cross-build.
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+        mkdir -p build/ci-logs
+        df -h .
+    - name: Install reference host dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -E bash third_party/linbox-bionic/host-deps.sh 2>&1 | tee build/ci-logs/host-deps.log
+        sudo apt-get install -y --no-install-recommends zstd
+    - name: Prepare writable Android configure prefix
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo mkdir -p /data/data/com.winoid/files/rootfs/usr /data/data/com.winoid/files/usr/tmp/.X11-unix
+        sudo chown -R "$(id -u):$(id -g)" /data/data/com.winoid

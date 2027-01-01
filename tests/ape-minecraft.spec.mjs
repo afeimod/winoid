@@ -745,7 +745,7 @@ test('Wrapper selection uses shared custom mode and shows the system Vulkan rout
   const win=page.locator('[data-window-id="ape-winoid.minecraft"]');
   await win.getByRole('button',{name:'Install / manage GPU drivers',exact:true}).click();
   const panel=page.locator('.gpu-driver-panel');
-  await expect(panel).toContainText('Vulkan Wrapper is bundled and ready to select');
+  await expect(panel).toContainText('The bundled Wrapper uses Android system Vulkan');
   await expect(panel.locator('pre')).toContainText('Wrapper ICD → Android system Vulkan');
   await panel.getByRole('button',{name:'Use selected driver',exact:true}).click();
   await expect(win.locator('.mc-driver-path')).toContainText('Wrapper ICD → Android Vulkan · Vulkan Wrapper · abc123');
