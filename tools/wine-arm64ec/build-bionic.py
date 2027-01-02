@@ -48,6 +48,9 @@ api="28"
 def configure(work, flavor):
     """Keep the supplied reference immutable; configure a separate build workspace."""
     recipe = configure_reference(work)
+    xtst = recipe / 'projects/libXtst'
+    xtst.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(Path(__file__).with_name('bionic-libxtst.sh'), xtst / 'build.sh')
     if flavor == 'wine':
         # Complete the Wine 11.0 suspend pipeline before the reference's
         # Wine 9/10 hunks can leave its exports without implementations.
@@ -70,9 +73,20 @@ def configure(work, flavor):
         raise ValueError('Wine source checksum mismatch')
     wine_recipe = recipe / 'projects/hangover-wine/build.sh'
     content = wine_recipe.read_text().replace('urlType="tar"', 'urlType="others"', 1)
+    content += '\ndeps="$deps libXdamage libXtst"\n'
     content += '\ncustom_url() {\n  mkdir -p "${srcDir}/${pjName}"\n  tar -xf ' + shlex.quote(str(archive)) + ' --strip-components=1 -C "${srcDir}/${pjName}"\n}\n'
     wine_recipe.write_text(content)
     return recipe, version
+
+
+def build_display(recipe, rootfs):
+    compiler = recipe / 'ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang'
+    output = rootfs / 'usr/bin/winoid-wine-display'
+    output.parent.mkdir(parents=True, exist_ok=True)
+    run(compiler, '-std=gnu11', '-O2', '-Wall', '-Wextra', '-Werror', '-DWINOID_BIONIC_DISPLAY',
+        '-fPIE', '-pie', '-Wl,-z,max-page-size=16384', '-I' + PREFIX + '/include', '-L' + PREFIX + '/lib',
+        '-Wl,-rpath-link,' + PREFIX + '/lib', ROOT / 'tools/linboxweb/display.c',
+        '-lX11', '-lXdamage', '-lXtst', '-lXrandr', '-o', output)
 
 
 def package(work, recipe, flavor, version):
@@ -84,6 +98,7 @@ def package(work, recipe, flavor, version):
     rootfs = rootfs.parent
     if not (rootfs / 'usr/opt').is_dir():
         raise ValueError('Missing reference Wine installation: ' + str(export))
+    build_display(recipe, rootfs)
     run(sys.executable, ROOT / 'tools/wine-arm64ec/check-bionic.py', rootfs)
     out = ROOT / 'build/wine-dist'
     out.mkdir(parents=True, exist_ok=True)

@@ -175,9 +175,10 @@ internal object WineGlobalSettings {
                 check(setExecutable(true, true))
             }
             val flock = File(bin, "flock")
-            if (!java.nio.file.Files.isSymbolicLink(flock.toPath())) {
-                flock.delete()
-                android.system.Os.symlink(File(context.applicationInfo.nativeLibraryDir, "libwinoid_wine_flock.so").path, flock.path)
+            val helper = File(context.applicationInfo.nativeLibraryDir, "libwinoid_wine_flock.so").path
+            if (!java.nio.file.Files.isSymbolicLink(flock.toPath()) || java.nio.file.Files.readSymbolicLink(flock.toPath()).toString() != helper) {
+                java.nio.file.Files.deleteIfExists(flock.toPath())
+                android.system.Os.symlink(helper, flock.path)
             }
         } else upgradeBundledScripts(game, global)
         return Prepared(global, if (bionic) entry else installLaunchers(game, entry), displaySize(settings.getString("resolution")), graphics)

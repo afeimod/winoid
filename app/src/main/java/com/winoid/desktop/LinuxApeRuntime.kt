@@ -10,7 +10,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** Generic, explicitly installed Linux APEs. HTML APEs never enter this launcher. */
-internal class LinuxApeRuntime(private val context: Context, private val openDisplay: () -> Unit,
+internal class LinuxApeRuntime(private val context: Context, private val openDisplay: (Boolean) -> Unit,
                                private val display: MinecraftNativeDisplay) {
     private val worker = Executors.newSingleThreadExecutor()
     private val root get() = File(context.noBackupFilesDir, "ape-linux")
@@ -121,12 +121,17 @@ internal class LinuxApeRuntime(private val context: Context, private val openDis
                 val x11 = Arm64Environment.x11SocketDirectory(context).apply { mkdirs() }
                 s.log.delete()
                 startGpu(s, core, wineGlobal)
-                if (s.config.display == "x11") {
-                    openDisplay()
+                if (s.config.display == "x11" || s.config.bionic && s.config.nativeTexture) {
+                    openDisplay(s.config.display == "x11")
                     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
                     while (!File(x11, "X13").exists() && System.nanoTime() < deadline) Thread.sleep(100)
                     require(File(x11, "X13").exists()) { "linux_x11_unavailable" }
-                    if (wineGlobal != null) s.frameSize = X11ResolutionLink.configureWine(wineGlobal.size)
+                    if (wineGlobal != null) {
+                        val size = wineGlobal.size ?: if (s.config.bionic && s.config.nativeTexture)
+                            m.optInt("width", 1024).coerceIn(640, MinecraftDisplayConfig.MAX_WIDTH) to
+                                m.optInt("height", 720).coerceIn(360, MinecraftDisplayConfig.MAX_HEIGHT) else null
+                        s.frameSize = X11ResolutionLink.configureWine(size)
+                    }
                 }
                 val runner = File(context.applicationInfo.nativeLibraryDir, "libwinoid_arm64_runner.so")
                 val args = s.config.args.toMutableList()
@@ -168,7 +173,7 @@ internal class LinuxApeRuntime(private val context: Context, private val openDis
                     }
                     if (s.config.nativeTexture) {
                         put("WINOID_LINUX_PRESENTATION", "native")
-                        remove("WINOID_LINUX_X11_SOCKET_DIR")
+                        if (!s.config.bionic) remove("WINOID_LINUX_X11_SOCKET_DIR")
                     } else if (s.config.display == "x11") {
                         put("WINOID_LINUX_PRESENTATION", "x11")
                         put("WINOID_LINUX_X11_SOCKET_DIR", x11.path)
@@ -328,6 +333,7 @@ internal class LinuxApeRuntime(private val context: Context, private val openDis
     private fun validId(id: String) = id.matches(Regex("[a-z][a-z0-9.-]{1,62}"))
     private fun presentation(s: Session) = if (s.config.nativeTexture) "native-texture" else s.config.display
     private fun releaseSession(s: Session) {
+        if (s.config.bionic && s.config.nativeTexture) com.winoid.desktop.apps.x11.integration.X11Integration.stopCapture()
         // Preserve the final initialization stage and DXVK evidence before
         // removing transient files, including processes that exit between polls.
         status(s)

@@ -1,5 +1,7 @@
 import importlib.util
+import base64
 import fcntl
+import json
 import os
 from pathlib import Path
 import shutil
@@ -21,6 +23,7 @@ def module(name):
 
 check = module('check-bionic')
 build = module('build-bionic')
+package = module('package-bionic')
 
 
 def executable(interpreter='/system/bin/linker64', machine=183, needed='libc.so'):
@@ -79,6 +82,28 @@ def translated_pe(pe32=False, languages=(0x0409, 0x0804), resource_type=6):
 
 
 class BionicBuildTest(unittest.TestCase):
+    def test_both_packages_keep_wine_icon_and_both_display_choices(self):
+        for flavor in ('wine', 'proton10'):
+            with self.subTest(flavor=flavor), tempfile.TemporaryDirectory() as temporary:
+                stage = Path(temporary)
+                app = stage / 'linux'
+                app.mkdir()
+                (app / 'start.sh').write_text('#!/system/bin/sh\nexit 0\n')
+                manifest = package.stage_manifest(stage, flavor)
+                subprocess.run(['node', build.ROOT / 'tools/pack-ape.mjs', stage], check=True, capture_output=True)
+                with (stage / (manifest['id'] + '.ape')).open('rb') as archive:
+                    self.assertEqual(b'APE2', archive.read(4))
+                    length, = struct.unpack('<I', archive.read(4))
+                    header = json.loads(archive.read(length))
+                launcher = header['launcher']
+                self.assertEqual('bionic', launcher['libc'])
+                self.assertEqual('x11-or-native', launcher['presentation'])
+                self.assertEqual('scale', launcher['resize'])
+                self.assertEqual('start.sh', launcher['entry'])
+                self.assertNotIn('gpuTransport', launcher)
+                self.assertEqual((build.ROOT / 'termux-x11/src/main/res/drawable-hdpi/icon_wine.png').read_bytes(),
+                                 base64.b64decode(header['icon'].split(',', 1)[1]))
+
     def test_embedded_ui_languages_in_pe32_and_pe32plus(self):
         for pe32 in (False, True):
             for kind in (4, 5, 6):

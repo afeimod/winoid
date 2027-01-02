@@ -70,7 +70,10 @@ test('Bionic Wine payload retains its ABI declaration in the packed APE header',
     const data=await readFile(join(dir,'test.binary.ape'));
     assert.equal(JSON.parse(data.toString('utf8',8,8+data.readUInt32LE(4))).launcher.renderer,renderer);
   }
-  for(const change of [{libc:'musl'},{display:'terminal'},{presentation:'x11-or-native'}]){
+  await pack(dir,{...manifest,launcher:{...launcher,presentation:'x11-or-native',resize:'scale'}});
+  const selectable=await readFile(join(dir,'test.binary.ape'));
+  assert.equal(JSON.parse(selectable.toString('utf8',8,8+selectable.readUInt32LE(4))).launcher.presentation,'x11-or-native');
+  for(const change of [{libc:'musl'},{display:'terminal'},{presentation:'native-texture'},{gpuTransport:'direct'}]){
     await assert.rejects(pack(dir,{...manifest,launcher:{...launcher,...change}}));
   }
 }));

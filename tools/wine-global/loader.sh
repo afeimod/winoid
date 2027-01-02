@@ -35,7 +35,7 @@ state="$WINEPREFIX/.winoid-global"
 mkdir -p "$state"
 if [ "$(cat "$state/applied" 2>/dev/null || true)" != "$WINOID_WINE_REVISION" ]; then
     exec 9>"$state/lock"
-    if ! flock -n 9; then
+    if ! flock -n 0 <&9; then
         echo 'Wine 全局配置正在更新，请停止当前会话后重试。' >&2
         exit 75
     fi
@@ -128,7 +128,7 @@ if [ "$(cat "$state/applied" 2>/dev/null || true)" != "$WINOID_WINE_REVISION" ];
     fi
     printf '%s\n' "$WINOID_WINE_REVISION" > "$state/applied"
     unset WINOID_WINE_APPLYING
-    flock -u 9
+    flock -u 0 <&9
     exec 9>&-
 fi
 "${WINOID_WINE_SHELL:-/bin/sh}" "$global/drives.sh"

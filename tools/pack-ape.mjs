@@ -52,7 +52,7 @@ if(manifest.launcher!==undefined){
   const value=manifest.launcher,entry=value.entry,args=value.args||[],display=value.display||'x11',renderer=value.renderer||'android';
   if(value.type!=='linux-arm64'||typeof entry!=='string'||!entry||entry.length>1024||/[\\\0]/.test(entry)||entry.split('/').some(p=>!p||p==='.'||p==='..')||
       (value.libc!==undefined&&!['glibc','bionic'].includes(value.libc))||
-      (value.libc==='bionic'&&(display!=='x11'||value.presentation!==undefined||value.gpuTransport!==undefined))||
+      (value.libc==='bionic'&&(display!=='x11'||value.gpuTransport!==undefined))||
       (value.gpuTransport!==undefined && (value.gpuTransport!=='direct'||value.presentation!=='x11-or-native'||!['auto','android','android-compat','zink','software'].includes(renderer)))||
       (value.resize!==undefined && (value.resize!=='scale'||!value.presentation))||
       (value.presentation!==undefined && !(value.presentation==='native-texture'&&display==='terminal') && !(value.presentation==='x11-or-native'&&display==='x11'))||!['x11','terminal'].includes(display)||

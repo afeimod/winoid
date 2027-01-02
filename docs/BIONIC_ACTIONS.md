@@ -20,6 +20,24 @@ Wine APE 自动包含 Bionic Mesa、X11、音频及其依赖，无需先运行�
 包内保留 WGL、Vulkan surface、D3D9 像素测试程序，启动日志显示各项结果。
 没有在 GitHub Ubuntu runner 上运行 Android GPU 游戏；真机结果由安装测试确认。
 
+2027-01-02 显示与启动修复：配套 APK 为 0.7.40；Wine 和 Proton 的 APE 版本分别为
+11.0.0-bionic.2、10.0.0-bionic.2。两个包恢复 Wine 图标及 X11 / Android 原生显示选择。
+X11 模式启动时自动打开显示窗口，包括全局分辨率为“跟随窗口”时。
+原生模式由内置 X 服务提供窗口系统，Bionic 的 winoid-wine-display 将画面写入
+Android TextureView 的共享帧缓冲，并转发键鼠和剪贴板输入；该模式不自动弹出 X11 窗口。
+所需 libXtst、libXdamage 与显示程序随运行库一起构建、检查和打包。
+
+Android mksh 对长期打开的 9 号文件描述符设置 close-on-exec，原来的 flock -n 9
+因此报 Bad file descriptor。共享 loader 改为通过标准输入传递同一锁描述符，仍保留
+前缀的并发保护；升级 APK 时也会刷新指向原生 flock 程序的软链接。
+此修复不需要删除 Wine 前缀或应用数据。已有 bionic.1 APE 的锁问题可由新 APK 修复；
+恢复显示选项和 Wine 图标需重新运行 Wine 工作流（flavor=both），安装新生成的两个 APE。
+旧运行库归档不含原生显示程序，不能仅修改清单冒充新版本；需重新构建运行库。
+
+本地回归包括 Android /system/bin/sh 下的真实 loader 配置、两个 APE 的实际打包头和图标、
+现有 X 服务上的真实共享帧与键盘输入、启动页显示选择及自动开窗。Xvfb 的验证不代表
+手机 GPU、DXVK 游戏或 Android 音频已经实机通过。
+
 ## GPU 路径
 
 | 启动页选项 | OpenGL / WineD3D | Vulkan / DXVK |

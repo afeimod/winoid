@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the verified Bionic rootfs as an explicitly Bionic, X11 Wine APE."""
+"""Package the verified Bionic rootfs with X11 and Android texture display."""
 import hashlib
 import json
 import os
@@ -11,6 +11,23 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+
+
+def metadata(flavor):
+    version = '11.0' if flavor == 'wine' else '10.0'
+    manifest = json.loads((HERE / ('manifest.json' if flavor == 'wine' else 'proton10.json')).read_text())
+    manifest['version'] = version + '.0-bionic.2'
+    manifest['description'] = 'LinBox Bionic Wine ARM64EC：支持 X11 和 Android 原生显示、PulseAudio、Mesa/Vulkan。'
+    manifest['launcher'].update(libc='bionic', entry='start.sh', renderer='auto')
+    manifest['launcher'].pop('gpuTransport', None)
+    return manifest
+
+
+def stage_manifest(stage, flavor):
+    manifest = metadata(flavor)
+    shutil.copyfile(ROOT / 'termux-x11/src/main/res/drawable-hdpi/icon_wine.png', stage / 'icon.png')
+    (stage / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+    return manifest
 
 
 def main():
@@ -28,7 +45,6 @@ def main():
         stage = Path(temporary)
         app = stage / 'linux'
         app.mkdir()
-        shutil.copyfile(ROOT / 'app/src/main/assets/www/assets/icons/linux-terminal.png', stage / 'icon.png')
         archive = app / 'bionic-rootfs.tar.zst'
         shutil.copyfile(source, archive)
         with tempfile.TemporaryDirectory(dir=output) as extracted:
@@ -61,11 +77,7 @@ def main():
         for font in (ROOT / 'app/src/main/assets/ruffle').glob('NotoSansCJK*'):
             shutil.copyfile(font, app / 'fonts' / font.name)
         # Keep the same app IDs and separate Bionic prefixes from old glibc ones.
-        manifest = json.loads((HERE / ('manifest.json' if flavor == 'wine' else 'proton10.json')).read_text())
-        manifest['version'] = version + '.0-bionic.1'
-        manifest['description'] = 'LinBox Bionic Wine ARM64EC：Android 原生 aarch64 Unix、ARM64EC/aarch64/i386 PE，X11、PulseAudio、Mesa/Vulkan。'
-        manifest['launcher'] = {'type': 'linux-arm64', 'libc': 'bionic', 'entry': 'start.sh', 'display': 'x11', 'renderer': 'zink'}
-        (stage / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+        manifest = stage_manifest(stage, flavor)
         subprocess.run(['node', ROOT / 'tools/pack-ape.mjs', stage], check=True)
         result = output / (manifest['id'] + '.ape')
         os.replace(stage / result.name, result)

@@ -11,7 +11,7 @@
         ![value.size,value.unpackedSize].every(n=>Number.isSafeInteger(n)&&n>0)||
         !['x11','terminal'].includes(value.display)||
         (value.libc!==undefined&&!['glibc','bionic'].includes(value.libc))||
-        (value.libc==='bionic'&&(value.display!=='x11'||value.presentation!==undefined||value.gpuTransport!==undefined))||
+        (value.libc==='bionic'&&(value.display!=='x11'||value.gpuTransport!==undefined))||
         (value.gpuTransport!==undefined&&(!['direct','virpipe'].includes(value.gpuTransport)||value.presentation!=='x11-or-native'))||
         (value.resize!==undefined&&(value.resize!=='scale'||!value.presentation))||
         (value.presentation!==undefined&&!(value.presentation==='native-texture'&&value.display==='terminal')&&!(value.presentation==='x11-or-native'&&value.display==='x11'))||
@@ -326,7 +326,7 @@
         if(!XP.nativeAvailable)throw Error(t('请在 Android 版 Winoid 中启动 Linux 应用。','Launch Linux apps in Winoid for Android.'));
         await settingsReady;
         sizedResolution='';x11SizedResolution='';sizeWineWindow();
-        if(!isNative()&&wineSize()){XP.linux?.open('x11',wineSize());x11SizedResolution=wineResolution;}
+        if(!isNative()&&pkg.launcher.display==='x11'){XP.linux?.open('x11',wineSize());x11SizedResolution=wineResolution;}
         if(!bionic&&!await XP.prepareArm64Runtime(s=>{state.textContent=XP.arm64PreparationText(s);},()=>closed)){if(!closed)start.disabled=drivers.disabled=renderer.disabled=backend.disabled=presentation.disabled=false;return;}
         const launcher=XP.validateLinuxLauncher(pkg.launcher);
         state.textContent=t('正在准备 Linux 应用…','Preparing Linux app…');
@@ -349,7 +349,7 @@
           }
           if(closed)return;
         }
-        state.textContent=t('正在启动 Ubuntu ARM64 环境…','Starting Ubuntu ARM64…');
+        state.textContent=bionic?t('正在启动 Android Bionic Wine…','Starting Android Bionic Wine…'):t('正在启动 Linux ARM64 环境…','Starting Linux ARM64…');
         const native=isNative();
         const result=await request('start',native?texture.resolution():{});if(closed){await request('stop');return;}paint(result);
         if(!result.ended)timer=setTimeout(poll,native?250:1000);

@@ -53,7 +53,7 @@ def main():
         native = {'minecraft-native': ['libwinoid_linux_gpu.so', 'libepoxy.so', 'libvirglrenderer.so', 'libvirgl_test_server.so', 'libwinoid_zink.so',
                                       'libwinoid_vulkan.so', 'libadrenotools.so', 'libhook_impl.so', 'libmain_hook.so', 'libfile_redirect_hook.so', 'libgsl_alloc_hook.so'],
                   'linux-native': ['libwinoid_proot.so', 'libwinoid_proot_loader.so', 'libwtalloc.so', 'libandroid-shmem.so'],
-                  'terminal-native': ['libwinoid_arm64_runner.so', 'libwinoid_gles.so']}
+                  'terminal-native': ['libwinoid_arm64_runner.so', 'libwinoid_gles.so', 'libwinoid_wine_flock.so']}
         for folder, libraries in native.items():
             for name in libraries:
                 assert archive.read('lib/arm64-v8a/' + name) == (ROOT / 'app/build' / folder / 'arm64-v8a' / name).read_bytes(), name

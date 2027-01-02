@@ -135,15 +135,15 @@ class WineGlobalTest(unittest.TestCase):
                             WINOID_WINE_FONT_FAMILY='Sarasa Mono SC', WINOID_WINE_OVERRIDES='d3d9=n,b',
                             BOX64_DYNAREC_BIGBLOCK='3', WINOID_WINE_REVISION='one')
 
-            def run():
+            def run(shell='sh'):
                 configuration.write_text(''.join(f'export {key}={shlex.quote(value)}\n' for key, value in settings.items()))
                 environment = dict(os.environ, WINEPREFIX=str(prefix), WINOID_WINE_GLOBAL=str(root),
                                    WINOID_FRAME_DIR=str(root),
                                    WINOID_WINE_CONFIG=str(configuration))
-                return subprocess.run(['sh', HERE / 'loader.sh', loader, 'application.exe'],
+                return subprocess.run([shell, HERE / 'loader.sh', loader, 'application.exe'],
                                       env=environment, capture_output=True, text=True, check=True)
 
-            first = run()
+            first = run('/system/bin/sh' if os.access('/system/bin/sh', os.X_OK) else shutil.which('mksh') or 'sh')
             self.assertIn('WINOID_WINE_STAGE=components', first.stderr)
             self.assertIn('WINOID_WINE_STAGE=ready', first.stderr)
             self.assertEqual((root / 'wine-stage').read_text().strip(), 'ready')

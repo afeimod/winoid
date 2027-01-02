@@ -44,7 +44,10 @@ jobs:
       - name: Check Wine recipe and license packaging regressions
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s tools/wine-arm64ec -p 'test_bionic.py' -v 2>&1 | tee build/ci-logs/wine-recipe-tests.log
+          sudo apt-get install -y --no-install-recommends mksh libx11-dev libxdamage1 libxtst6 libxrandr2 xvfb x11-utils xfonts-base
+          python3 -m unittest discover -s tools/wine-arm64ec -p 'test_bionic*.py' -v 2>&1 | tee build/ci-logs/wine-recipe-tests.log
+          python3 -m unittest discover -s tools/wine-global -p 'test_config.py' -v
+          node --test tools/test-ape-pack.mjs
       - name: Build Bionic Wine and its dependency tree
         run: |
           set -euo pipefail

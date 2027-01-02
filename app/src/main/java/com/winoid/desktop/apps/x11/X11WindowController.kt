@@ -111,7 +111,7 @@ object X11WindowController {
 
         if (_state.value != State.Connected) _state.value = State.Waiting
 
-        if (isNewSession || _state.value == State.Waiting) {
+        if (!com.winoid.desktop.apps.x11.integration.X11Integration.captureOnly && (isNewSession || _state.value == State.Waiting)) {
             // v6.5 小窗模式：不跳页 —— 全局显示层（X11DisplayLayer，挂在
             // LinBoxShell）随会话状态在当前界面前方亮出浮窗；用户可在
             // 主页/游戏库等任意页面边看画面边操作底层界面（浮窗外触摸
@@ -121,6 +121,10 @@ object X11WindowController {
                 showX11Screen(context.applicationContext)
             }
         }
+    }
+
+    fun suppressAutoOpen() {
+        suppressedBinder = sessionBinder
     }
 
     /** 主动入口（常驻服务通知按钮等）：跳转 X11 全屏界面。 */

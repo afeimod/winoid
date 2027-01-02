@@ -26,6 +26,7 @@ import kotlinx.coroutines.SupervisorJob
 object X11Integration {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     var onOpenWindow: (() -> Unit)? = null
+    @Volatile var captureOnly = false
     var onFullscreenChanged: ((Boolean) -> Unit)? = null
     private var application: Context? = null
     private var receiver: BroadcastReceiver? = null
@@ -72,7 +73,14 @@ object X11Integration {
         receiver = listener
     }
 
+    fun stopCapture() {
+        if (!captureOnly) return
+        X11WindowController.suppressAutoOpen()
+        captureOnly = false
+    }
+
     fun openWindow() {
+        captureOnly = false
         isOpen = true
         X11HostNavigation.showX11()
         onOpenWindow?.invoke()

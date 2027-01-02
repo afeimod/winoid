@@ -24,6 +24,9 @@ extern void XDamageSubtract(Display *,XID,XID,XID);
 extern int XTestFakeMotionEvent(Display *,int,int,int,unsigned long);
 extern int XTestFakeButtonEvent(Display *,unsigned,Bool,unsigned long);
 extern int XTestFakeKeyEvent(Display *,unsigned,Bool,unsigned long);
+#ifdef WINOID_BIONIC_DISPLAY
+extern void XRRSetScreenSize(Display *,Window,int,int,int,int);
+#endif
 
 // MinecraftSharedFrames ABI. States are free, writing, ready and reading.
 enum { MAX_W = 2560, MAX_H = 1600, SLOT = MAX_W*MAX_H*4, HEADER = 4096, LENGTH = HEADER + 3*SLOT };
@@ -52,6 +55,7 @@ static long millis(void) {
 }
 // Xvfb may write the display number and the newline separately. Keep the
 // pipe open until the whole line arrives, with one deadline for all reads.
+#ifndef WINOID_BIONIC_DISPLAY
 static int read_display(int fd,char *name,size_t capacity) {
     struct pollfd p={fd,POLLIN,0};
     const long deadline=millis()+20000;
@@ -72,7 +76,21 @@ static int read_display(int fd,char *name,size_t capacity) {
     }
     return 0;
 }
+#endif
 static int open_screen(const char *dir,int w,int h) {
+#ifdef WINOID_BIONIC_DISPLAY
+    (void)dir;
+    d=XOpenDisplay(NULL); if(!d) return 0;
+    XWindowAttributes attributes;
+    if(!XGetWindowAttributes(d,DefaultRootWindow(d),&attributes)) return 0;
+    if(attributes.width<w || attributes.height<h){
+        int screen_width=attributes.width>w?attributes.width:w;
+        int screen_height=attributes.height>h?attributes.height:h;
+        XRRSetScreenSize(d,DefaultRootWindow(d),screen_width,screen_height,screen_width*254/960,screen_height*254/960);
+        XSync(d,False);
+        if(!XGetWindowAttributes(d,DefaultRootWindow(d),&attributes) || attributes.width<w || attributes.height<h) return 0;
+    }
+#else
     char path[1024],geometry[48],fd[24],name[32];
     if (snprintf(path,sizeof path,"%s/auth",dir)>=(int)sizeof path) return 0;
     // FamilyWild, wildcard display number, unique cookie for this one process group.
@@ -100,6 +118,7 @@ static int open_screen(const char *dir,int w,int h) {
     if(!ready) return 0;
     setenv("DISPLAY",name,1);
     d=XOpenDisplay(NULL); if(!d) return 0;
+#endif
     root=DefaultRootWindow(d);
     XSelectInput(d,root,SubstructureNotifyMask);
     owner=XCreateSimpleWindow(d,root,0,0,1,1,0,0,0);
@@ -199,10 +218,19 @@ int main(int argc,char **argv){
     // Adaptive guests keep extra framebuffer space for later R commands.
     if(!open_screen(argv[1],fixed_size?width:MAX_W,fixed_size?height:MAX_H)) { fprintf(stderr,"Private framebuffer startup failed\n"); return 69; }
     int event,error,opcode;
+#ifdef WINOID_BIONIC_DISPLAY
+    (void)opcode;
+    if(!XDamageQueryExtension(d,&event,&error)) return 69;
+#else
     if(XQueryExtension(d,"MIT-SHM",&opcode,&event,&error) || !XDamageQueryExtension(d,&event,&error)) return 69;
+#endif
     XID damage=XDamageCreate(d,root,3); // XDamageReportNonEmpty
     XSync(d,False);
+#ifdef WINOID_BIONIC_DISPLAY
+    fprintf(stderr,"LINBOX_DISPLAY=native-texture %dx%d XGetImage\n",width,height);
+#else
     fprintf(stderr,"LINBOX_DISPLAY=native-texture %dx%d MIT-SHM=off\n",width,height);
+#endif
     browser=fork();
     if(!browser){
         close(ConnectionNumber(d)); close(0); open("/dev/null",O_RDONLY);

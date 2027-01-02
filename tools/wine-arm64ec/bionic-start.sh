@@ -11,7 +11,7 @@ export DXVK_LOG_PATH="$frames/dxvk" DXVK_STATE_CACHE_PATH="$HOME/.cache/dxvk"
 mkdir -p "$DXVK_LOG_PATH" "$DXVK_STATE_CACHE_PATH"
 export PATH="$PWD/.winoid-wine/bin:$prefix/bin:/system/bin"
 export WINOID_WINE_LOADER="$PWD/.winoid-wine/bin/wine"
-export WINOID_WINE_SHELL=/system/bin/sh
+export WINOID_WINE_SHELL=${WINOID_WINE_SHELL:-/system/bin/sh}
 export WINESERVER="$prefix/opt/bin/wineserver"
 WINELOADER="$prefix/opt/lib/wine/aarch64-unix/wine"
 if [ ! -x "$WINELOADER" ]; then WINELOADER="$prefix/opt/bin/wine"; fi
@@ -61,8 +61,23 @@ while [ ! -S "$PULSE_RUNTIME_PATH/native" ]; do
     attempt=$((attempt + 1)); sleep .05
 done
 printf 'WINE_GL_TRANSPORT=%s\nWINE_VULKAN_ICD=%s\nWINOID_AUDIO=bionic-sles\n' "$WINOID_WINE_GL" "${VK_DRIVER_FILES:-loader}"
+presentation=${WINOID_LINUX_PRESENTATION:-x11}
+printf 'WINE_PRESENTATION=%s\n' "$presentation"
+case "$presentation" in
+    x11) set -- "$WINOID_WINE_SHELL" ./launch.sh "$@" ;;
+    native)
+        if [ "$#" -lt 2 ] || [ ! -f "$frames/frames" ]; then
+            echo 'Wine 缺少原生显示缓冲区或分辨率。' >&2; exit 64
+        fi
+        count=$(($# - 2))
+        while [ "$count" -gt 0 ]; do arg=$1; shift; set -- "$@" "$arg"; count=$((count - 1)); done
+        width=$1 height=$2; shift 2
+        export WINE_DESKTOP="${width}x${height}" WINOID_WINE_CAPTURE=1
+        set -- "$prefix/bin/winoid-wine-display" "$frames" "$width" "$height" --fixed-size "$WINOID_WINE_SHELL" "$PWD/launch.sh" "$@" ;;
+    *) echo "Invalid Wine display: $presentation" >&2; exit 64 ;;
+esac
 exec 3<&0
-"$WINOID_WINE_SHELL" ./launch.sh "$@" <&3 3<&- &
+"$@" <&3 3<&- &
 program_pid=$!
 exec 3<&-
 code=0

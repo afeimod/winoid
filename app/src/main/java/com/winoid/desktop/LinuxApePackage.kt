@@ -22,7 +22,7 @@ internal data class LinuxApeConfig(val entry: String, val args: List<String>, va
             val libc = value.optString("libc", "glibc")
             require(libc in listOf("glibc", "bionic")) { "linux_wrong_package" }
             val bionic = libc == "bionic"
-            require(!bionic || display == "x11" && !value.has("presentation") && !value.has("gpuTransport")) { "linux_wrong_package" }
+            require(!bionic || display == "x11" && !value.has("gpuTransport")) { "linux_wrong_package" }
             val renderer = value.optString("renderer", "android")
             val presentation = value.optString("presentation")
             val nativeTexture = presentation == "native-texture" && display == "terminal"

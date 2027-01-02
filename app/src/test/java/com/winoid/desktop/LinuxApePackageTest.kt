@@ -30,7 +30,11 @@ class LinuxApePackageTest {
             assertEquals(renderer, LinuxApeConfig.parse(JSONObject(value.toString()).put("renderer", renderer)).renderer)
         }
         assertThrows(IllegalArgumentException::class.java) { config.selectDisplay("native") }
-        for ((key, content) in listOf("libc" to "musl", "display" to "terminal", "presentation" to "x11-or-native", "gpuTransport" to "direct")) {
+        val selectable = LinuxApeConfig.parse(JSONObject(value.toString()).put("presentation", "x11-or-native"))
+        assertTrue(selectable.selectDisplay("native").nativeTexture)
+        assertTrue(selectable.selectDisplay("native").bionic)
+        assertEquals("x11", selectable.selectDisplay("x11").display)
+        for ((key, content) in listOf("libc" to "musl", "display" to "terminal", "presentation" to "native-texture", "gpuTransport" to "direct")) {
             val invalid = JSONObject(value.toString()).put(key, content)
             assertThrows(IllegalArgumentException::class.java) { LinuxApeConfig.parse(invalid) }
         }

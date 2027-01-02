@@ -158,6 +158,10 @@ def check(root, component='wine'):
     for name in MESA_REQUIRED:
         if not (usr / name).is_file():
             raise ValueError('Missing Wine GPU dependency: ' + name)
+    display = usr / 'bin/winoid-wine-display'
+    display_elf = elf(display.read_bytes()) if display.is_file() else None
+    if not display_elf or display_elf[0] != '/system/bin/linker64':
+        raise ValueError('Missing Bionic Wine native display helper; rebuild the runtime archive')
     loader = wine / 'lib/wine/aarch64-unix/wine'
     if not loader.is_file():
         loader = wine / 'bin/wine'

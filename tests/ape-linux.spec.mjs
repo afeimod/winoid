@@ -16,7 +16,8 @@ test.beforeEach(async({page})=>{
 });
 async function native(page){
   await page.evaluate(()=>{
-    XP.nativeAvailable=true;window.linuxCalls=[];
+    XP.nativeAvailable=true;window.linuxCalls=[];window.x11Opens=[];
+    XP.linux.open=(kind,size)=>{x11Opens.push({kind,size});return true;};
     const request=XP.browserRequest,post=XP.browserPost;
     XP.browserRequest=async(type,data)=>{
       if(type==='arm64Runtime')return {supported:true,ready:true,phase:'ready'};
@@ -103,6 +104,37 @@ test('ordinary APEs keep their existing WebView runtime',async({page})=>{
   await page.evaluate(()=>XP.launch('ape-example.android'));
   await expect(page.locator('[data-window-id="ape-example.android"] iframe')).toBeVisible();
   expect(await page.evaluate(()=>linuxCalls)).toEqual([]);
+});
+
+for(const displayMode of ['x11','native'])test('Bionic Wine restores '+displayMode+' presentation without Ubuntu',async({page})=>{
+  await native(page);
+  await page.evaluate(({icon,displayMode})=>{
+    XP.prepareArm64Runtime=async()=>{throw Error('Bionic must not prepare Ubuntu');};
+    window.bionicX11Opens=[];
+    XP.linux.open=(kind,size)=>{bionicX11Opens.push({kind,size});return true;};
+    const request=XP.browserRequest;
+    XP.browserRequest=async(type,data)=>{
+      if(type==='apeLinux'&&data.action==='wineSettingsGet')return {settings:{resolution:'auto'}};
+      const result=await request(type,data);
+      if(type==='apeLinux'&&['start','status'].includes(data.action))Object.assign(result,{frames:3,frameWidth:800,frameHeight:600});
+      return result;
+    };
+    const post=XP.browserPost;
+    XP.browserPost=(type,data)=>type==='apeLinuxLayout'?true:post(type,data);
+    XP.saveSetting('linuxDisplay.winoid.wine-arm64ec',displayMode);
+    const launcher={type:'linux-arm64',libc:'bionic',resource:'linux.zip',entry:'start.sh',args:[],
+      display:'x11',presentation:'x11-or-native',resize:'scale',renderer:'auto',sha256:'c'.repeat(64),size:8,unpackedSize:8};
+    const payload={id:'winoid.wine-arm64ec',name:'Bionic Wine',icon,launcher,resources:{'linux.zip':new Blob([new Uint8Array(8)])}};
+    XP.launchLinuxApe(payload,async()=>payload);
+  },{icon,displayMode});
+  const win=page.locator('[data-window-id="ape-winoid.wine-arm64ec"]');
+  await expect(win.locator('select[aria-label="Display mode"]')).toHaveValue(displayMode);
+  await win.getByRole('button',{name:'Launch app',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>linuxCalls.some(call=>call.action==='start'))).toBe(true);
+  expect(await page.evaluate(()=>linuxCalls.find(call=>call.action==='prepare'))).toMatchObject({displayMode,launcher:{libc:'bionic',presentation:'x11-or-native'}});
+  expect(await page.evaluate(()=>bionicX11Opens.length)).toBe(displayMode==='x11'?1:0);
+  if(displayMode==='native')await expect(win.locator('.linux-texture')).toBeVisible();
+  await win.getByRole('button',{name:'Stop',exact:true}).click();
 });
 
 test('invalid Linux manifest cannot start native code',async({page})=>{

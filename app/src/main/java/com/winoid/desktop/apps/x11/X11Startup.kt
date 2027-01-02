@@ -86,7 +86,7 @@ internal object X11Startup {
                         runInterruptible(Dispatchers.IO) { runLauncher(app) }
                     }
                 }
-                if (!X11Integration.connected) {
+                if (!X11Integration.connected && !X11Integration.captureOnly) {
                     phase = Phase.Connecting
                     X11ResolutionLink.currentView()?.let(X11WindowController::connectLorieView)
                     if (withTimeoutOrNull(12000) {

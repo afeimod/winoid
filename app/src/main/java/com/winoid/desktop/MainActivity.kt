@@ -46,9 +46,11 @@ class MainActivity : ComponentActivity() {
     private val pvz by lazy { PvzRuntime(applicationContext, pvzSurface) }
     private lateinit var minecraftDisplay: MinecraftNativeDisplay
     private val minecraft by lazy { MinecraftRuntime(applicationContext, minecraftDisplay) }
-    private fun openArm64Display() = runOnUiThread {
-        com.winoid.desktop.apps.x11.integration.X11Integration.openWindow()
+    private fun openArm64Display() = openArm64Display(true)
+    private fun openArm64Display(showWindow: Boolean) = runOnUiThread {
+        com.winoid.desktop.apps.x11.integration.X11Integration.captureOnly = !showWindow
         com.winoid.desktop.apps.x11.X11Startup.start(applicationContext)
+        if (showWindow) com.winoid.desktop.apps.x11.integration.X11Integration.openWindow()
     }
     private lateinit var linuxDisplay: MinecraftNativeDisplay
     private val linuxApe by lazy { LinuxApeRuntime(applicationContext, ::openArm64Display, linuxDisplay) }
