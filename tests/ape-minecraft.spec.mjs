@@ -763,3 +763,15 @@ test('frame transfer limit is independent of renderer and persists',async({page}
   expect(await page.evaluate(()=>mcCalls.find(c=>c.action==='start'))).toMatchObject({renderer:'android',captureFps:30});
   expect(await page.evaluate(()=>XP.getSetting('minecraftOptions').captureFps)).toBe(30);
 });
+
+
+test('game launcher restores Android system GLES after selecting the native driver',async({page})=>{
+  await setup(page,{cached:true});
+  await page.evaluate(()=>{
+    XP.openGpuDrivers=use=>use({loader:'system',name:'Android native driver'});
+  });
+  const win=page.locator('[data-window-id="ape-winoid.minecraft"]');
+  await win.getByRole('button',{name:'Install / manage GPU drivers',exact:true}).click();
+  expect(await page.evaluate(()=>XP.getSetting('minecraftOptions').renderer)).toBe('gles-system');
+  await expect(win.locator('.mc-driver-path')).toHaveText('OpenGL → VirGL → phone system EGL / GLES');
+});

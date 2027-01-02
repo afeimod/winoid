@@ -11,8 +11,8 @@
         ![value.size,value.unpackedSize].every(n=>Number.isSafeInteger(n)&&n>0)||
         !['x11','terminal'].includes(value.display)||
         (value.libc!==undefined&&!['glibc','bionic'].includes(value.libc))||
-        (value.libc==='bionic'&&(value.display!=='x11'||value.gpuTransport!==undefined))||
-        (value.gpuTransport!==undefined&&(!['direct','virpipe'].includes(value.gpuTransport)||value.presentation!=='x11-or-native'))||
+        (value.libc==='bionic'&&value.display!=='x11')||
+        (value.gpuTransport!==undefined&&(!['direct','virpipe'].includes(value.gpuTransport)||(value.libc!=='bionic'&&value.presentation!=='x11-or-native')))||
         (value.resize!==undefined&&(value.resize!=='scale'||!value.presentation))||
         (value.presentation!==undefined&&!(value.presentation==='native-texture'&&value.display==='terminal')&&!(value.presentation==='x11-or-native'&&value.display==='x11'))||
         (bridgedModes.includes(value.renderer)?value.libc!=='bionic'&&value.presentation===undefined:!['android','android-compat','zink','software'].includes(value.renderer))||
@@ -195,12 +195,12 @@
     const renderer=E('select','xp-input');renderer.setAttribute('aria-label',t('渲染方式','Renderer'));
     const displayChoice=pkg.launcher.presentation==='x11-or-native',nativeOnly=pkg.launcher.presentation==='native-texture';
     const adaptive=bionic||displayChoice||bridgedModes.includes(pkg.launcher.renderer);
-    const direct=pkg.launcher.gpuTransport!==undefined;
+    const direct=bionic||pkg.launcher.gpuTransport!==undefined;
     const backend=E('select','xp-input');backend.setAttribute('aria-label',t('OpenGL 传输','OpenGL transport'));
     const gpuModes=adaptive?[
       ['auto',t('自动 GPU','Auto GPU')],
       ...((displayChoice||bionic)?[['android','Mesa Freedreno · KGSL'],['zink','Mesa Zink + Turnip']]:[]),
-      ...(!bionic?[['gles-system','Android GPU · GLES']]:[]),
+      ['gles-system',t('Android 原生驱动 · GLES（VirGL）','Android GPU · GLES')],
       ['zink-system',t('Zink + 系统 Vulkan','Zink + system Vulkan')],
       ['zink-custom',t('Zink + 自定义驱动（Wrapper / AdrenoTools）','Zink + custom driver (Wrapper / AdrenoTools)')],
       ...((displayChoice||bionic)?[['android-compat',t('GPU 兼容（实验）','GPU compatibility (experimental)')]]:[])
@@ -221,14 +221,24 @@
       if(direct){
         const oldBridge=saved==='virgl',oldBackend=XP.getSetting(key+'.virgl','auto');
         if(oldBridge&&gpuModes.some(([mode])=>mode===oldBackend))renderer.value=oldBackend;
-        backend.value=XP.getSetting(key+'.transport',oldBridge?'virpipe':pkg.launcher.gpuTransport);
+        backend.value=XP.getSetting(key+'.transport',oldBridge?'virpipe':pkg.launcher.gpuTransport||'direct');
         if(!backend.value)backend.value='direct';
-        backend.onchange=()=>{XP.saveSetting(key+'.transport',backend.value);configureDisplay();};
+        if(bionic&&renderer.value==='gles-system')backend.value='virpipe';
+        backend.onchange=()=>{
+          if(bionic&&backend.value==='direct'&&renderer.value==='gles-system'){
+            renderer.value='zink-system';XP.saveSetting(key,renderer.value);
+          }
+          XP.saveSetting(key+'.transport',backend.value);configureDisplay();
+        };
       }
-      renderer.onchange=()=>{XP.saveSetting(key,renderer.value);configureDisplay();};
+      renderer.onchange=()=>{
+        XP.saveSetting(key,renderer.value);
+        if(bionic&&renderer.value==='gles-system'){backend.value='virpipe';XP.saveSetting(key+'.transport',backend.value);}
+        configureDisplay();
+      };
       drivers.onclick=()=>XP.openGpuDrivers(driver=>{
         if(closed||renderer.disabled)return;
-        renderer.value='zink-custom';
+        renderer.value=driver.loader==='system'?(bionic&&backend.value==='direct'?'zink-system':'gles-system'):'zink-custom';
         renderer.onchange();state.textContent=[driver.loader,driver.name].filter(Boolean).join(' · ');
       });
       bar.append(drivers);
@@ -278,7 +288,7 @@
       display.hidden=native||pkg.launcher.display!=='x11';
       renderer.hidden=native&&!adaptive;
       backend.hidden=!direct||renderer.value==='software';
-      if(direct)summary.textContent=t('驱动与 OpenGL 传输可分别选择。DXVK / VKD3D 直接使用 Vulkan ICD；可在 Wine 全局配置中单独设置。',
+      if(direct)summary.textContent=(bionic?'Android Bionic ARM64EC · ':'')+t('驱动与 OpenGL 传输可分别选择。DXVK / VKD3D 直接使用 Vulkan ICD；可在 Wine 全局配置中单独设置。',
         'Choose the driver and OpenGL transport independently. DXVK / VKD3D use the Vulkan ICD selected in Wine global settings.');
       else if(displayChoice)summary.textContent=t('自动 GPU 依次尝试 Mesa Freedreno KGSL、Mesa Zink + Turnip、系统 GLES 和系统 Vulkan。',
         'Auto GPU tries Mesa Freedreno KGSL, Mesa Zink + Turnip, system GLES, then system Vulkan.');

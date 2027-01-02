@@ -175,3 +175,28 @@ test('missing Bionic probe libraries do not block Wine driver installation',asyn
   await expect(panel.getByRole('button',{name:'Install driver package…',exact:true})).toBeEnabled();
   await expect(panel.getByRole('button',{name:'Test selected driver',exact:true})).toBeDisabled();
 });
+
+
+test('Android native driver can be selected and tested without importing a package',async({page})=>{
+  await page.evaluate(()=>{
+    XP.nativeAvailable=true;window.driverCalls=[];window.systemApplied=false;
+    XP.browserRequest=async(type,data)=>{
+      driverCalls.push({type,...data});
+      return {gpuDriver:{adrenotoolsReady:true,selectedId:'system',loader:'system',name:'Android native driver',drivers:[
+        {id:'system',loader:'system',name:'Android native driver',library:'Vulkan / GLES',builtIn:true}
+      ]}};
+    };
+    XP.openGpuDrivers(driver=>{systemApplied=driver.loader==='system';});
+  });
+  const panel=page.locator('.gpu-driver-panel');
+  await expect(panel.locator('select')).toHaveValue('system');
+  await expect(panel.getByRole('button',{name:'Use selected driver',exact:true})).toBeEnabled();
+  await panel.getByRole('button',{name:'Test selected driver',exact:true}).click();
+  await panel.getByRole('button',{name:'Use selected driver',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>systemApplied)).toBe(true);
+  expect(await page.evaluate(()=>driverCalls)).toEqual([
+    {type:'arm64Runtime',action:'state'},
+    {type:'arm64Runtime',action:'gpuTest',backend:'gles-system'},
+    {type:'arm64Runtime',action:'selectDriver',driverId:'system'}
+  ]);
+});

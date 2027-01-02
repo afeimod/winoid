@@ -39,7 +39,7 @@
     const driverPath=E('small','mc-driver-path');rendererLabel.after(driverPath);
     const driverButton=E('button','xp-button mc-drivers',t('安装 / 管理 GPU 驱动','Install / manage GPU drivers'));rendererLabel.after(driverButton);
     let chosenDriverName='',chosenDriverLoader='';
-    driverButton.onclick=()=>XP.openGpuDrivers(driver=>{renderer.value='zink-custom';saveOptions();chosenDriverName=driver?.name||'';chosenDriverLoader=driver?.loader||'adrenotools';updateDriverPath();message.textContent=t('已选择 Vulkan 驱动，下次启动生效。','Vulkan driver selected for the next launch.');});
+    driverButton.onclick=()=>XP.openGpuDrivers(driver=>{renderer.value=driver?.loader==='system'?'gles-system':'zink-custom';saveOptions();chosenDriverName=driver?.name||'';chosenDriverLoader=driver?.loader||'adrenotools';updateDriverPath();message.textContent=t('已选择 Vulkan 驱动，下次启动生效。','Vulkan driver selected for the next launch.');});
     info.setAttribute('aria-live','polite');info.title=t('实际渲染驱动','Actual rendering driver');
     full.title=t('全屏','Fullscreen');keyboard.title=t('输入文字','Type text');logs.title=t('启动日志','Launch log');
     for(const b of [keyboard,full,logs]){b.type='button';b.setAttribute('aria-label',b.title);}bar.append(info,fps,settings,keyboard,full,logs);

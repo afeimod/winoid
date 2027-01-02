@@ -47,6 +47,16 @@ class GpuDriverRepositoryTest {
         assertEquals(before, repo.customDriver())
         assertFalse(root.listFiles()!!.any { it.name.startsWith("stage-") })
     }
+    @Test fun selectingAndroidSystemPreservesInstalledDriversAndClearsTheCustomSelection() = withRepository { repo, root ->
+        val installed = repo.install(archive("Custom"))
+        val library = repo.customDriver()!!
+        repo.select("system")
+        assertNull(repo.selection())
+        assertNull(GpuDriverRepository(root, 30).customDriver())
+        assertTrue(library.isFile)
+        repo.select(installed.getString("selectedId"))
+        assertEquals(library, repo.customDriver())
+    }
     @Test fun brokenSelectionDoesNotBreakRuntimeStatus() = withRepository { repo, root ->
         File(root,"selected.json").writeText("corrupt")
         assertNull(repo.customDriver())

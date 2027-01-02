@@ -95,6 +95,8 @@ def build_payload(destination):
             write(path.name, path.read_bytes())
         for name in ['start.sh', 'launch.sh', 'proton-start.sh']:
             write('wine-' + name, (ROOT / 'tools/wine-arm64ec' / name).read_bytes())
+        for name in ['bionic-start.sh', 'bionic-graphics.sh']:
+            write(name, (ROOT / 'tools/wine-arm64ec' / name).read_bytes())
         write('dxvk.reg', (ROOT / 'tools/wine-arm64ec/dxvk.reg').read_bytes())
         with tempfile.TemporaryDirectory() as temporary:
             for locale in catalog['locales'][:-1]:

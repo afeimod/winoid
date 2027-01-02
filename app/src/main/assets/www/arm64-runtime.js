@@ -48,7 +48,7 @@
         const driver=s.gpuDriver||{};ready=driver.adrenotoolsReady===true;
         selectedId=driver.selectedId||null;
         choice.replaceChildren();
-        for(const d of driver.drivers||[]){const o=E('option','',d.name+(d.builtIn?t(' · 内置',' · Built-in'):'')+(d.loader==='wrapper'?' · Wrapper':d.loader==='glibc'?' · glibc':' · Bionic')+' · '+d.library);o.value=d.id;choice.append(o);}
+        for(const d of driver.drivers||[]){const o=E('option','',d.name+(d.builtIn?t(' · 内置',' · Built-in'):'')+(d.loader==='system'?' · Android':d.loader==='wrapper'?' · Wrapper':d.loader==='glibc'?' · glibc':' · Bionic')+' · '+d.library);o.value=d.id;choice.append(o);}
         installed=choice.options.length>0;
         if(installed)choice.value=driver.selectedId||choice.options[0].value;
         else{const o=E('option','',t('尚未安装自定义驱动','No custom driver installed'));o.value='';choice.append(o);}
@@ -64,7 +64,7 @@
     use.onclick=async()=>{const s=await request('selectDriver',{driverId:choice.value});if(s&&!s.cancelled)win.useGpuDriver?.(s.gpuDriver);};
     probe.onclick=async()=>{
       if(choice.value!==selectedId){const s=await request('selectDriver',{driverId:choice.value});if(!s||s.cancelled||closed)return;}
-      return request('gpuTest',{backend:'zink-custom'});
+      return request('gpuTest',{backend:choice.value==='system'?'gles-system':'zink-custom'});
     };
     actions.append(install,use,probe,refresh);root.append(description,path,choice,actions,status,output);
     request('state');return win;

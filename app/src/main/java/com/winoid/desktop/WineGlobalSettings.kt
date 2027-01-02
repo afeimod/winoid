@@ -167,6 +167,7 @@ internal object WineGlobalSettings {
         configuration += "export WINOID_WINE_REVISION=" + quote(digest((pin + game.name + configuration).toByteArray())) + "\n"
         File(session, "wine-global.conf").writeText(configuration)
         if (bionic) {
+            upgradeBionicScripts(game, global)
             val bin = File(game, ".winoid-wine/bin").apply { mkdirs() }
             val runtime = File(context.filesDir, "rootfs/usr/opt")
             val real = File(runtime, "lib/wine/aarch64-unix/wine").takeIf { it.isFile } ?: File(runtime, "bin/wine")
@@ -182,6 +183,17 @@ internal object WineGlobalSettings {
             }
         } else upgradeBundledScripts(game, global)
         return Prepared(global, if (bionic) entry else installLaunchers(game, entry), displaySize(settings.getString("resolution")), graphics)
+    }
+
+    internal fun upgradeBionicScripts(game: File, global: File) {
+        for ((sourceName, targetName) in listOf("bionic-start.sh" to "start.sh",
+            "bionic-graphics.sh" to "bionic-graphics.sh", "wine-launch.sh" to "launch.sh")) {
+            val source = File(global, sourceName)
+            if (source.isFile) File(game, targetName).apply {
+                writeText(source.readText())
+                check(setExecutable(true, true))
+            }
+        }
     }
 
     internal fun upgradeBundledScripts(game: File, global: File) {

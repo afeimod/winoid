@@ -23,7 +23,15 @@ internal object GpuDriverStore {
         .filter { !File(context.applicationInfo.nativeLibraryDir, it).isFile }
     @Synchronized fun state(context: Context): JSONObject {
         val missing = missingLibraries(context)
-        return repository(context).state().put("adrenotoolsReady", Build.VERSION.SDK_INT >= 28 && missing.isEmpty())
+        val state = repository(context).state()
+        val drivers = JSONArray().put(JSONObject().put("id", "system").put("loader", "system")
+            .put("name", "Android 原生驱动 / Android native driver").put("library", "Vulkan / GLES").put("builtIn", true))
+        val installed = state.getJSONArray("drivers")
+        for (index in 0 until installed.length()) drivers.put(installed.getJSONObject(index))
+        state.put("drivers", drivers)
+        if (state.isNull("selectedId")) state.put("selectedId", "system").put("loader", "system")
+            .put("name", "Android 原生驱动 / Android native driver")
+        return state.put("adrenotoolsReady", Build.VERSION.SDK_INT >= 28 && missing.isEmpty())
             .put("minApi", 28).put("deviceApi", Build.VERSION.SDK_INT).put("missingLibraries", JSONArray(missing))
     }
     @Synchronized fun customDriver(context: Context): File? {

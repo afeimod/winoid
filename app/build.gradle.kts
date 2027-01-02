@@ -50,9 +50,9 @@ android {
         // Termux executes packages from the private prefix; Android's W^X policy
         // denies this for targetSdk >= 29. Match the supplied Linbox runtime.
         targetSdk = 28
-        versionCode = 77
+        versionCode = 78
         buildConfigField("boolean", "BUNDLE_PVZ", bundlePvz.toString())
-        versionName = "0.7.40"
+        versionName = "0.7.41"
         testInstrumentationRunner = "com.winoid.desktop.CameraPreviewInstrumentation"
         resConfigs("zh", "en")
     }

@@ -18,6 +18,11 @@ if [ ! -x "$WINELOADER" ]; then WINELOADER="$prefix/opt/bin/wine"; fi
 export WINELOADER
 flavor=$(sed -n 's/.*"flavor": "\([^" ]*\)".*/\1/p' bionic-runtime.json)
 export WINEPREFIX="$HOME/.winoid-$flavor-bionic-arm64ec" WINEDEBUG="${WINEDEBUG:-fixme-all}"
+# wineserver cannot start until its configuration directory exists. On a cold
+# launch it otherwise races the loader's mkdir and exits before initialization.
+mkdir -p "$WINEPREFIX"
+export WINOID_WINE_DOWNLOAD="${WINOID_WINE_DOWNLOAD_HOST:-}"
+export WINOID_WINE_EXAGEAR="${WINOID_WINE_EXAGEAR_HOST:-}"
 export WINEESYNC=0 WINEFSYNC=0
 export WINOID_BIONIC_LIBRARY_PATH="${WINOID_LINUX_NATIVE}:$prefix/lib:$prefix/lib/pulseaudio:$prefix/opt/lib/wine/aarch64-unix"
 export LD_LIBRARY_PATH="$WINOID_BIONIC_LIBRARY_PATH"

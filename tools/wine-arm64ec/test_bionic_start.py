@@ -30,13 +30,13 @@ class BionicStartTest(unittest.TestCase):
                     (root / 'bionic-runtime.json').write_text(json.dumps({'flavor': flavor}))
                     (session / 'wine-global.conf').write_text('export WINOID_WINE_LOCALE=C.UTF-8 WINOID_WINE_OVERRIDES=\n')
                     launch = root / 'launch.sh'
-                    launch.write_text('#!/bin/sh\nprintf "PREFIX=%s\\nDESKTOP=%s\\n" "$WINEPREFIX" "$WINE_DESKTOP"\n'
+                    launch.write_text('#!/bin/sh\nprintf "DOWNLOAD=%s\\nEXAGEAR=%s\\n" "$WINOID_WINE_DOWNLOAD" "$WINOID_WINE_EXAGEAR"\nprintf "PREFIX=%s\\nDESKTOP=%s\\n" "$WINEPREFIX" "$WINE_DESKTOP"\n'
                                       'printf "ARG=%s\\n" "$@"\nread -r input\nprintf "INPUT=%s\\n" "$input"\nexit 23\n')
                     helper = binary / 'winoid-wine-display'
                     helper.write_text('#!/bin/sh\nprintf "CAPTURE=%s,%s,%s\\n" "$2" "$3" "$4"\nshift 4\nexec "$@"\n')
                     helper.chmod(0o700)
                     server = wine / 'wineserver'
-                    server.write_text('#!/bin/sh\nif [ "$1" = -k ]; then exit 0; fi\nexec ' + shutil.which('sleep') + ' 60\n')
+                    server.write_text('#!/bin/sh\nif [ "$1" = -k ]; then exit 0; fi\n[ -d "$WINEPREFIX" ] || exit 71\n: > "$WINEPREFIX/server-started"\nexec ' + shutil.which('sleep') + ' 60\n')
                     server.chmod(0o700)
                     audio = binary / 'pulseaudio'
                     audio.write_text('#!/usr/bin/python3\nimport os, signal, socket\n'
@@ -46,6 +46,7 @@ class BionicStartTest(unittest.TestCase):
                     environment = dict(os.environ, HOME=temporary, WINOID_BIONIC_ROOT=str(root / 'rootfs'),
                                        WINOID_LINUX_NATIVE=str(root), WINOID_LINUX_SESSION_DIR=str(session),
                                        WINOID_WINE_GLOBAL_HOST=str(root), WINOID_WINE_SHELL='/bin/sh',
+                                       WINOID_WINE_DOWNLOAD_HOST=str(root / 'Download folder'), WINOID_WINE_EXAGEAR_HOST=str(root / 'exagear'),
                                        WINOID_WINE_DESKTOP='1343x813', WINOID_LINUX_PRESENTATION=presentation,
                                        WINOID_LINUX_RENDERER='software')
                     arguments = ['custom argument', 'second; literal']
@@ -57,6 +58,8 @@ class BionicStartTest(unittest.TestCase):
                     self.assertEqual(23, result.returncode, result.stdout + result.stderr)
                     self.assertIn(f'PREFIX={root}/.winoid-{flavor}-bionic-arm64ec\n', result.stdout)
                     self.assertIn('DESKTOP=1343x813\n', result.stdout)
+                    self.assertIn(f'DOWNLOAD={root}/Download folder\nEXAGEAR={root}/exagear\n', result.stdout)
+                    self.assertTrue((root / f'.winoid-{flavor}-bionic-arm64ec/server-started').is_file())
                     self.assertIn('ARG=custom argument\nARG=second; literal\n', result.stdout)
                     self.assertIn('INPUT=input probe\n', result.stdout)
                     self.assertEqual(presentation == 'native', 'CAPTURE=1343,813,--fixed-size\n' in result.stdout)

@@ -34,6 +34,13 @@ def configure_reference(work):
     """Use the same Android ABI and fixed paths for Wine, Mesa and Box64."""
     recipe = work / 'rootfs'
     shutil.copytree(REFERENCE, recipe, dirs_exist_ok=True)
+    # The Bionic client must support the same optional VirGL transport as glibc.
+    mesa = recipe / 'projects/mesa/build.sh'
+    content = mesa.read_text()
+    before = '-Dgallium-drivers=softpipe,freedreno,zink '
+    if before not in content:
+        raise ValueError('Reference Mesa Gallium configuration changed')
+    mesa.write_text(content.replace(before, '-Dgallium-drivers=softpipe,freedreno,zink,virgl '))
     (recipe / 'custom.conf').write_text(f'''# Winoid layout; reference dependencies and patches are retained.
 . "${{wsDir}}/default.conf"
 prefix="{PREFIX}"

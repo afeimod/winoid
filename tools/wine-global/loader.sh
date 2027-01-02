@@ -31,9 +31,22 @@ stage() {
 }
 trap 'code=$?; if [ "$code" -ne 0 ]; then stage failed; fi' 0
 # Wine must create dosdevices itself on first boot, including mandatory C:/Z:.
+# Older launchers left an empty dosdevices directory behind. Wine only creates
+# C:/Z: when mkdir(dosdevices) succeeds, so repair missing entries without
+# replacing any existing mapping or touching the external drives.
+if [ -d "$WINEPREFIX/dosdevices" ]; then
+    if [ ! -e "$WINEPREFIX/dosdevices/c:" ] && [ ! -L "$WINEPREFIX/dosdevices/c:" ]; then
+        mkdir -p "$WINEPREFIX/drive_c"
+        ln -s ../drive_c "$WINEPREFIX/dosdevices/c:"
+    fi
+    if [ ! -e "$WINEPREFIX/dosdevices/z:" ] && [ ! -L "$WINEPREFIX/dosdevices/z:" ]; then
+        ln -s / "$WINEPREFIX/dosdevices/z:"
+    fi
+fi
 state="$WINEPREFIX/.winoid-global"
 mkdir -p "$state"
-if [ "$(cat "$state/applied" 2>/dev/null || true)" != "$WINOID_WINE_REVISION" ]; then
+if [ "$(cat "$state/applied" 2>/dev/null || true)" != "$WINOID_WINE_REVISION" ] ||
+    [ ! -d "$WINEPREFIX/dosdevices/c:/windows" ]; then
     exec 9>"$state/lock"
     if ! flock -n 0 <&9; then
         echo 'Wine 全局配置正在更新，请停止当前会话后重试。' >&2
@@ -42,9 +55,16 @@ if [ "$(cat "$state/applied" 2>/dev/null || true)" != "$WINOID_WINE_REVISION" ];
     rm -f "$state/applied"
     configure_wine() { "$loader" "$@" 9>&-; }
     export WINOID_WINE_APPLYING=1
-    if [ ! -f "$WINEPREFIX/system.reg" ]; then
+    if [ ! -f "$WINEPREFIX/system.reg" ] || [ ! -d "$WINEPREFIX/dosdevices/c:/windows" ]; then
         stage prefix
-        configure_wine wineboot.exe -u
+        # Registry files may still be buffered by wineserver when this returns;
+        # validate a real builtin process instead of racing system.reg on disk.
+        configure_wine wineboot.exe -i
+        configure_wine cmd.exe /c echo WINOID_PREFIX_READY
+        if [ ! -d "$WINEPREFIX/dosdevices/c:/windows" ]; then
+            echo 'Wine prefix initialization did not create C:/windows.' >&2
+            exit 70
+        fi
         "${WINOID_WINE_SHELL:-/bin/sh}" "$global/drives.sh"
     fi
     stage components

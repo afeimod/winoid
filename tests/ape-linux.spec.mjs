@@ -577,3 +577,36 @@ for(const displayMode of ['native','x11'])test('Wine '+displayMode+' window uses
     await expect.poll(()=>page.evaluate(()=>wineX11Sizes)).toContainEqual({kind:'x11',size:{width:1343,height:813}});
   }
 });
+
+
+for(const flavor of ['wine','proton10'])test('Bionic '+flavor+' shares VirGL and Android native driver choices',async({page})=>{
+  await native(page);
+  await page.evaluate(({icon,flavor})=>{
+    XP.prepareArm64Runtime=async()=>{throw Error('Bionic must not prepare Ubuntu for Android GLES');};
+    XP.openGpuDrivers=use=>use({loader:'system',name:'Android native driver'});
+    const launcher={type:'linux-arm64',libc:'bionic',resource:'linux.zip',entry:'start.sh',args:[],
+      display:'x11',presentation:'x11-or-native',renderer:'auto',sha256:'c'.repeat(64),size:8,unpackedSize:8};
+    const payload={id:'example.'+flavor,name:flavor,icon,launcher,resources:{'linux.zip':new Blob([new Uint8Array(8)])}};
+    XP.launchLinuxApe(payload,async()=>payload);
+  },{icon,flavor});
+  const win=page.locator('[data-window-id="ape-example.'+flavor+'"]');
+  const renderer=win.locator('select[aria-label="Renderer"]'),transport=win.locator('select[aria-label="OpenGL transport"]');
+  await expect(transport).toHaveValue('direct');
+  await expect(transport).toContainText('VirGL');
+  await expect(renderer).toContainText('Android GPU · GLES');
+  await transport.selectOption('virpipe',{force:true});
+  await win.getByRole('button',{name:'GPU drivers',exact:true}).click();
+  await expect(renderer).toHaveValue('gles-system');
+  await expect(transport).toHaveValue('virpipe');
+  await win.getByRole('button',{name:'Launch app',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>linuxCalls.find(c=>c.action==='prepare')?.launcher)).toMatchObject({
+    libc:'bionic',renderer:'gles-system',gpuTransport:'virpipe'});
+  await win.getByRole('button',{name:'Stop',exact:true}).click();
+  await transport.selectOption('direct',{force:true});
+  await expect(renderer).toHaveValue('zink-system');
+  await win.getByRole('button',{name:'GPU drivers',exact:true}).click();
+  await expect(renderer).toHaveValue('zink-system');
+  await expect(transport).toHaveValue('direct');
+  await renderer.selectOption('gles-system',{force:true});
+  await expect(transport).toHaveValue('virpipe');
+});

@@ -113,7 +113,6 @@ internal class LinuxApeRuntime(private val context: Context, private val openDis
                 s.fixedResolution = wineGlobal?.size != null
                 s.wineGraphics = wineGlobal?.graphics.orEmpty()
                 s.wineResolution = if (wineGlobal == null) "" else wineGlobal.size?.let { "${it.first}x${it.second}" } ?: "auto"
-                if (wineGlobal != null) s.wineDriver = WineVulkanDriver.prepare(context, s.game, s.nativeSession, s.config.renderer, s.config.bionic)
                 if (wineGlobal != null && File(s.game, "audio.sh").isFile) {
                     s.audioPort = java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress()).use { it.localPort }
                     s.audio = WineAudioStream(s.nativeSession)
@@ -121,6 +120,7 @@ internal class LinuxApeRuntime(private val context: Context, private val openDis
                 val x11 = Arm64Environment.x11SocketDirectory(context).apply { mkdirs() }
                 s.log.delete()
                 startGpu(s, core, wineGlobal)
+                if (wineGlobal != null) s.wineDriver = WineVulkanDriver.prepare(context, s.game, s.nativeSession, s.renderer, s.config.bionic)
                 if (s.config.display == "x11" || s.config.bionic && s.config.nativeTexture) {
                     openDisplay(s.config.display == "x11")
                     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
@@ -217,7 +217,7 @@ internal class LinuxApeRuntime(private val context: Context, private val openDis
     }
 
     private fun startGpu(s: Session, core: File, wine: WineGlobalSettings.Prepared?) {
-        if (s.config.bionic) {
+        if (s.config.bionic && s.config.directMesa) {
             s.gpuLog += "WINOID_RUNTIME_ABI=bionic-aarch64\nWINOID_GPU_TRANSPORT=direct\n"
             return
         }
@@ -251,7 +251,7 @@ internal class LinuxApeRuntime(private val context: Context, private val openDis
             try {
                 if (MinecraftRendererConfig.usesBionic(mode))
                     service.start(MinecraftRendererConfig.bionicBackend(mode), checkDesktopGL = false)
-                else service.startMesa(mode, core)
+                else service.startMesa(mode, if (s.config.bionic) Arm64Environment.prepare(context) else core)
                 s.renderer = mode
                 s.gpu = service
                 return
@@ -268,7 +268,7 @@ internal class LinuxApeRuntime(private val context: Context, private val openDis
         val child = s.process
         val (width, height) = s.frameSize
         val gpu = s.gpu
-        val direct = (s.config.bionic || s.config.directMesa) && s.renderer != "software"
+        val direct = s.config.directMesa && s.renderer != "software"
         val bridged = !direct && s.config.gpuCandidates().isNotEmpty()
         val log = tail(s.log)
         // Retain feature reports when verbose Chromium logs roll out of the tail.
@@ -315,7 +315,7 @@ internal class LinuxApeRuntime(private val context: Context, private val openDis
             .put("wineVulkan", s.wineVulkan).put("vulkanDevice", s.vulkanDevice)
             .put("gpuReady", when { s.wineGraphics == "dxvk" && s.d3d9.isNotEmpty() -> hardwareD3D; direct -> s.wineGL == "direct_passed"; bridged -> ready; else -> JSONObject.NULL })
             .put("gpuProcess", when {
-                s.config.bionic -> "bionic-direct"
+                s.config.bionic && direct -> "bionic-direct"
                 direct -> "glibc-direct"
                 !bridged -> "application"
                 MinecraftRendererConfig.usesBionic(s.renderer) -> "bionic-virpipe"

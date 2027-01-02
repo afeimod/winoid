@@ -155,6 +155,11 @@ def check(root, component='wine'):
             raise ValueError('Box64 must use the Android linker')
         print(f'Bionic {component} ELF and dependency closure PASS ({checked} files)')
         return
+    # A softpipe-only swrast library can exist without the VirGL guest driver.
+    # Reject such an archive before advertising the transport in a Wine APE.
+    gallium = list((usr / 'lib').glob('libgallium*.so*')) + list((usr / 'lib/dri').glob('*swrast*.so'))
+    if not any(b'virpipe' in path.read_bytes() for path in gallium if path.is_file()):
+        raise ValueError('Missing Bionic Mesa virpipe driver; rebuild with gallium-drivers=virgl')
     for name in MESA_REQUIRED:
         if not (usr / name).is_file():
             raise ValueError('Missing Wine GPU dependency: ' + name)

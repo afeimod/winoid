@@ -45,6 +45,11 @@ internal class GpuDriverRepository(private val root: File, private val api: Int)
             .put("name", entries.firstOrNull { it.getString("id") == selected }?.getString("name") ?: "")
     }
     fun select(id: String): JSONObject {
+        if (id == "system") {
+            val selected = File(root, "selected.json")
+            check(!selected.exists() || selected.delete()) { "gpu_driver_selection_failed" }
+            return state()
+        }
         val data = metadata(id)
         val temporary = File(root, "selected.tmp")
         temporary.writeText(JSONObject().put("id", id).put("library", data.getString("library")).toString())

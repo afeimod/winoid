@@ -21,10 +21,11 @@ class LinuxApePackageTest {
         assertEquals("android", config.renderer); assertEquals("x11", config.display)
         assertEquals(listOf("argument with spaces", "; literal"), config.args)
     }
-    @Test fun bionicWineUsesAndroidX11AndCannotBeRoutedThroughTheLinuxGpuBridge() {
+    @Test fun bionicWineOffersDirectAndVirglWithoutChangingLibcOrDisplay() {
         val value = manifest().put("libc", "bionic").put("display", "x11").put("renderer", "zink")
         val config = LinuxApeConfig.parse(value)
         assertTrue(config.bionic)
+        assertTrue(config.directMesa)
         assertFalse(config.nativeTexture)
         for (renderer in listOf("auto", "zink-system", "gles-system", "zink-custom")) {
             assertEquals(renderer, LinuxApeConfig.parse(JSONObject(value.toString()).put("renderer", renderer)).renderer)
@@ -34,7 +35,13 @@ class LinuxApePackageTest {
         assertTrue(selectable.selectDisplay("native").nativeTexture)
         assertTrue(selectable.selectDisplay("native").bionic)
         assertEquals("x11", selectable.selectDisplay("x11").display)
-        for ((key, content) in listOf("libc" to "musl", "display" to "terminal", "presentation" to "native-texture", "gpuTransport" to "direct")) {
+        val virgl = LinuxApeConfig.parse(JSONObject(value.toString()).put("renderer", "auto").put("gpuTransport", "virpipe"))
+        assertFalse(virgl.directMesa)
+        assertTrue(virgl.bionic)
+        assertEquals(listOf("gles-system", "zink-system"), virgl.gpuCandidates())
+        val gles = LinuxApeConfig.parse(JSONObject(value.toString()).put("renderer", "gles-system").put("gpuTransport", "direct"))
+        assertFalse(gles.directMesa)
+        for ((key, content) in listOf("libc" to "musl", "display" to "terminal", "presentation" to "native-texture", "gpuTransport" to "invalid")) {
             val invalid = JSONObject(value.toString()).put(key, content)
             assertThrows(IllegalArgumentException::class.java) { LinuxApeConfig.parse(invalid) }
         }

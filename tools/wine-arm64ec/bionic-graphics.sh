@@ -9,8 +9,15 @@ if [ -n "${WINOID_WINE_DRIVER_PRELOAD:-}" ]; then export LD_PRELOAD="$WINOID_WIN
 export LIBGL_DRIVERS_PATH="$prefix/lib/dri" GBM_BACKENDS_PATH="$prefix/lib/gbm"
 export EGL_PLATFORM=x11
 unset LIBGL_ALWAYS_SOFTWARE LIBGL_ALWAYS_INDIRECT MESA_LOADER_DRIVER_OVERRIDE GALLIUM_DRIVER
-unset LIBGL_KOPPER_DISABLE LIBGL_KOPPER_DRI2
+unset LIBGL_KOPPER_DISABLE LIBGL_KOPPER_DRI2 VTEST_SOCKET_NAME
 export WINOID_WINE_GL=direct
+transport=${WINOID_LINUX_GPU_TRANSPORT:-direct}
+# Android GLES needs a desktop-GL transport for Wine's WGL entry points.
+if [ "$renderer" = gles-system ]; then transport=virpipe; fi
+if [ "$transport" = virpipe ] && [ "$renderer" != software ]; then
+    export GALLIUM_DRIVER=virpipe LIBGL_ALWAYS_SOFTWARE=1 WINOID_WINE_GL=virgl
+    export VTEST_SOCKET_NAME="$frames/gpu.sock"
+else
 case "$renderer" in
     software) export GALLIUM_DRIVER=softpipe LIBGL_ALWAYS_SOFTWARE=1 WINOID_WINE_GL=software ;;
     android|android-compat) export GALLIUM_DRIVER=freedreno MESA_LOADER_DRIVER_OVERRIDE=kgsl ;;
@@ -18,6 +25,7 @@ case "$renderer" in
         export GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink LIBGL_KOPPER_DRI2=true ;;
     *) echo "Unsupported Bionic Wine renderer: $renderer" >&2; return 64 ;;
 esac
+fi
 if [ "$renderer" = android-compat ]; then
     export MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330
 fi

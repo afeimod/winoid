@@ -110,7 +110,8 @@ int main(int argc, char **argv) {
         char **args = calloc((size_t)argc, sizeof(char *)); if (!args) return 1;
         args[0] = "/system/bin/sh";
         for (int i = 2; i < argc; i++) args[i - 1] = argv[i];
-        fprintf(stderr, "WINOID_RUNTIME_ABI=bionic-aarch64\nWINOID_GPU_TRANSPORT=direct\n");
+        fprintf(stderr, "WINOID_RUNTIME_ABI=bionic-aarch64\nWINOID_GPU_TRANSPORT=%s\n",
+                value("WINOID_LINUX_GPU_TRANSPORT", "direct"));
         pid_t child = fork();
         if (child < 0) { perror("Bionic fork"); return 1; }
         if (!child) {

@@ -79,6 +79,80 @@ class WineGlobalTest(unittest.TestCase):
                 if mode == 'native':
                     self.assertIn('ARG=1343\nARG=813\nARG=--fixed-size\n', result.stdout)
 
+
+    def test_cold_and_partial_prefixes_boot_once_and_keep_external_drives(self):
+        for partial in (False, True):
+            with self.subTest(partial=partial), tempfile.TemporaryDirectory(prefix='wine prefix ') as temporary:
+                root = Path(temporary)
+                prefix = root / 'prefix'
+                if partial:
+                    (prefix / 'dosdevices').mkdir(parents=True)
+                    (prefix / 'system.reg').touch()
+                shutil.copyfile(HERE / 'drives.sh', root / 'drives.sh')
+                for name in ('Download', 'exagear'):
+                    (root / name).mkdir()
+                    (root / name / 'keep.txt').write_text('external data')
+                loader = root / 'wine'
+                loader.write_text(r"""#!/bin/sh
+set -eu
+printf '%s\n' "$*" >> "$WINEPREFIX/calls"
+if [ "$1" = wineboot.exe ]; then
+    if [ ! -d "$WINEPREFIX/dosdevices" ]; then
+        mkdir -p "$WINEPREFIX/dosdevices" "$WINEPREFIX/drive_c"
+        ln -s ../drive_c "$WINEPREFIX/dosdevices/c:"
+        ln -s / "$WINEPREFIX/dosdevices/z:"
+    fi
+    mkdir -p "$WINEPREFIX/dosdevices/c:/windows"
+    # system.reg intentionally stays buffered until after this test launch.
+fi
+if [ "$1" = cmd.exe ]; then test -d "$WINEPREFIX/dosdevices/c:/windows"; fi
+if [ "$1" = application.exe ]; then
+    test -L "$WINEPREFIX/dosdevices/d:"
+    test -L "$WINEPREFIX/dosdevices/e:"
+    printf 'APPLICATION_READY\n'
+fi
+""")
+                loader.chmod(0o700)
+                settings = dict(WINOID_WINE_LOCALE='C.UTF-8', WINOID_WINE_GRAPHICS='dxvk',
+                    WINOID_WINE_D3D_VERSION='test', WINOID_WINE_VKD3D='builtin',
+                    WINOID_WINE_TRANSLATOR='builtin', WINOID_WINE_CPU='cpu.dll', WINOID_WINE_FONTS='0',
+                    WINOID_WINE_OVERRIDES='', WINOID_WINE_REVISION='test')
+                config = root / 'settings.conf'
+                config.write_text(''.join(f'export {key}={shlex.quote(value)}\n' for key, value in settings.items()))
+                environment = dict(os.environ, WINEPREFIX=str(prefix), WINOID_WINE_GLOBAL=str(root),
+                    WINOID_WINE_CONFIG=str(config), WINOID_FRAME_DIR=str(root),
+                    WINOID_WINE_DOWNLOAD=str(root / 'Download'), WINOID_WINE_EXAGEAR=str(root / 'exagear'))
+                for _ in range(2):
+                    result = subprocess.run(['sh', HERE / 'loader.sh', loader, 'application.exe'],
+                        env=environment, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                    self.assertIn('APPLICATION_READY', result.stdout)
+                self.assertEqual(1, (prefix / 'calls').read_text().count('wineboot.exe -i'))
+                self.assertEqual('test\n', (prefix / '.winoid-global/applied').read_text())
+                self.assertEqual(root / 'Download', (prefix / 'dosdevices/d:').resolve())
+                self.assertEqual(root / 'exagear', (prefix / 'dosdevices/e:').resolve())
+                shutil.rmtree(prefix)
+                for name in ('Download', 'exagear'):
+                    self.assertEqual('external data', (root / name / 'keep.txt').read_text())
+
+    def test_unsuccessful_boot_cannot_commit_a_ready_prefix(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            loader = root / 'wine'
+            loader.write_text('#!/bin/sh\nexit 0\n')
+            loader.chmod(0o700)
+            settings = dict(WINOID_WINE_LOCALE='C.UTF-8', WINOID_WINE_CPU='cpu.dll',
+                WINOID_WINE_OVERRIDES='', WINOID_WINE_FONTS='0', WINOID_WINE_REVISION='broken')
+            config = root / 'settings.conf'
+            config.write_text(''.join(f'export {key}={shlex.quote(value)}\n' for key, value in settings.items()))
+            environment = dict(os.environ, WINEPREFIX=str(root / 'prefix'), WINOID_WINE_GLOBAL=str(root),
+                WINOID_WINE_CONFIG=str(config), WINOID_FRAME_DIR=str(root))
+            result = subprocess.run(['sh', HERE / 'loader.sh', loader, 'application.exe'],
+                env=environment, capture_output=True, text=True)
+            self.assertEqual(70, result.returncode, result.stderr)
+            self.assertFalse((root / 'prefix/.winoid-global/applied').exists())
+            self.assertEqual('failed\n', (root / 'wine-stage').read_text())
+
     def test_reference_choices_and_archives(self):
         defaults, choices = pack.configuration()
         self.assertEqual(defaults['BOX64_DYNAREC_BIGBLOCK'], '3')
@@ -105,6 +179,8 @@ class WineGlobalTest(unittest.TestCase):
             shutil.copyfile(HERE / 'drives.sh', root / 'drives.sh')
             windows = prefix / 'drive_c/windows'
             (windows / 'system32').mkdir(parents=True)
+            (prefix / 'dosdevices').mkdir()
+            (prefix / 'dosdevices/c:').symlink_to('../drive_c')
             (prefix / 'system.reg').touch()
             (windows / 'system32/d3d9.dll').write_text('wine-original')
             # Upgrade an existing audio-disabled prefix using the installed layout.

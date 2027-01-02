@@ -1,5 +1,9 @@
 # GitHub Actions 构建 Bionic Wine / Mesa / Box64
 
+0.7.41 的盘符、首次前缀与 VirGL 修复说明见
+[前缀与 GPU 修复](WINE_PREFIX_GPU_2027-01-02.md)。新版工作流生成两个 bionic.3 APE；
+Bionic VirGL 需要包含 virgl Gallium 驱动的新 Mesa，旧运行库不能只修改清单版本。
+
 将本次修改提交到 GitHub，保留 .github/actions/bionic-host、tools/wine-arm64ec、
 tools/wine-global、tools/pack-ape.mjs、tools/linux、third_party/linbox-bionic 和现有
 app 资源的目录结构。工作流调用仓库内的配方与脚本，仅复制 yml 不够。

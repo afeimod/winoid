@@ -16,10 +16,9 @@ HERE = Path(__file__).resolve().parent
 def metadata(flavor):
     version = '11.0' if flavor == 'wine' else '10.0'
     manifest = json.loads((HERE / ('manifest.json' if flavor == 'wine' else 'proton10.json')).read_text())
-    manifest['version'] = version + '.0-bionic.2'
+    manifest['version'] = version + '.0-bionic.3'
     manifest['description'] = 'LinBox Bionic Wine ARM64EC：支持 X11 和 Android 原生显示、PulseAudio、Mesa/Vulkan。'
-    manifest['launcher'].update(libc='bionic', entry='start.sh', renderer='auto')
-    manifest['launcher'].pop('gpuTransport', None)
+    manifest['launcher'].update(libc='bionic', entry='start.sh', renderer='auto', gpuTransport='direct')
     return manifest
 
 

@@ -100,7 +100,7 @@ class BionicBuildTest(unittest.TestCase):
                 self.assertEqual('x11-or-native', launcher['presentation'])
                 self.assertEqual('scale', launcher['resize'])
                 self.assertEqual('start.sh', launcher['entry'])
-                self.assertNotIn('gpuTransport', launcher)
+                self.assertEqual('direct', launcher['gpuTransport'])
                 self.assertEqual((build.ROOT / 'termux-x11/src/main/res/drawable-hdpi/icon_wine.png').read_bytes(),
                                  base64.b64decode(header['icon'].split(',', 1)[1]))
 
@@ -171,6 +171,18 @@ class BionicBuildTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'runtime link'):
                 check.check(root)
 
+    def test_wine_runtime_without_the_virgl_client_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            gallium = root / 'usr/lib/libgallium.so'
+            gallium.parent.mkdir(parents=True)
+            gallium.write_bytes(executable())
+            with self.assertRaisesRegex(ValueError, 'Missing Bionic Mesa virpipe driver'):
+                check.check(root)
+            gallium.write_bytes(executable() + b'virpipe\0')
+            with self.assertRaisesRegex(ValueError, 'Missing Wine GPU dependency'):
+                check.check(root)
+
     def test_source_and_custom_license_links_survive_runtime_packaging(self):
         with tempfile.TemporaryDirectory(prefix='bionic-licenses-') as temporary:
             work = Path(temporary)
@@ -238,6 +250,8 @@ class BionicBuildTest(unittest.TestCase):
                 self.assertEqual('11.0', version)
                 custom = (recipe / 'custom.conf').read_text()
                 self.assertIn(build.PREFIX, custom)
+                self.assertIn('-Dgallium-drivers=softpipe,freedreno,zink,virgl ',
+                              (recipe / 'projects/mesa/build.sh').read_text())
                 wine = (recipe / 'projects/hangover-wine/build.sh').read_text()
                 self.assertIn('urlType="others"', wine)
                 self.assertIn('\ncustom_url() {\n', wine)

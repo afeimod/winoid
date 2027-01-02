@@ -73,6 +73,8 @@ class LinuxRuntimeImageTest {
         val devices = File(prefix, "dosdevices").apply { mkdirs() }
         Files.createSymbolicLink(File(devices, "d:").toPath(), downloads.toPath())
         Files.createSymbolicLink(File(devices, "e:").toPath(), exagear.toPath())
+        Files.createSymbolicLink(File(devices, "z:").toPath(), File("/").toPath())
+        Files.createSymbolicLink(File(devices, "f:").toPath(), File(temp.root, "missing-drive").toPath())
         val driveC = File(prefix, "drive_c").apply { mkdirs() }
         Files.createSymbolicLink(File(driveC, "Winoid-Tools").toPath(), tools.toPath())
         LinuxRuntimeImage.deleteTree(prefix)

@@ -7,6 +7,22 @@ import java.nio.file.Files
 import org.json.JSONObject
 
 class WineGlobalSettingsTest {
+    @Test fun installedBionicFlavorsReceiveLauncherFixesWithoutReplacingTheirPrefixes() {
+        val root = Files.createTempDirectory("wine-bionic-upgrade").toFile()
+        try {
+            val global = File(root, "global").apply { mkdirs() }
+            val scripts = mapOf("bionic-start.sh" to "start.sh", "bionic-graphics.sh" to "bionic-graphics.sh", "wine-launch.sh" to "launch.sh")
+            scripts.keys.forEach { File(global, it).writeText("#!/bin/sh\necho updated-$it\n") }
+            for (flavor in listOf("wine", "proton10")) {
+                val game = File(root, flavor).apply { mkdirs() }
+                val registry = File(game, "prefix/system.reg").apply { parentFile!!.mkdirs(); writeText("user registry") }
+                scripts.values.forEach { File(game, it).writeText("old script") }
+                repeat(2) { WineGlobalSettings.upgradeBionicScripts(game, global) }
+                for ((source, target) in scripts) assertEquals(File(global, source).readText(), File(game, target).readText())
+                assertEquals("user registry", registry.readText())
+            }
+        } finally { LinuxRuntimeImage.deleteTree(root) }
+    }
     @Test fun androidDriversUseAnX11WrapperAndX11DriversKeepTheirOwnIcd() {
         val android = GpuDriverElf.Info(listOf("libc.so", "liblog.so"), setOf("vkGetInstanceProcAddr"))
         assertTrue(WineVulkanDriver.needsWrapper("adrenotools", android))

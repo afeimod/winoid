@@ -1,4 +1,5 @@
 import os
+from itertools import product
 from pathlib import Path
 import shlex
 import subprocess
@@ -21,10 +22,10 @@ class BionicGraphicsTest(unittest.TestCase):
             icds.mkdir(parents=True)
             turnip = icds / 'freedreno_icd.aarch64.json'
             turnip.write_text('{}')
-            for renderer, source in [('zink', 'turnip'), ('zink-system', 'system'),
+            for (renderer, source), transport in product([('zink', 'turnip'), ('zink-system', 'system'),
                                      ('gles-system', 'system'), ('zink-custom', 'custom'),
-                                     ('android', 'turnip'), ('software', 'software'), ('auto', 'turnip')]:
-                with self.subTest(renderer=renderer):
+                                     ('android', 'turnip'), ('software', 'software'), ('auto', 'turnip')], ('direct', 'virpipe')):
+                with self.subTest(renderer=renderer, transport=transport):
                     selected = root / (source + '-icd.json')
                     values = {'WINOID_WINE_VULKAN_SOURCE': source}
                     if source in ('system', 'custom'):
@@ -35,16 +36,19 @@ class BionicGraphicsTest(unittest.TestCase):
                         'export ' + key + '=' + shlex.quote(value) + chr(10) for key, value in values.items()))
                     environment = dict(os.environ, WINOID_BIONIC_ROOT=str(root), WINOID_FRAME_DIR=str(frames),
                                        WINOID_WINE_APP=str(HERE), WINOID_RUNTIME_ABI='bionic-aarch64',
-                                       WINOID_LINUX_RENDERER=renderer, WINOID_BIONIC_LIBRARY_PATH='/native:/bionic/lib',
+                                       WINOID_LINUX_RENDERER=renderer, WINOID_LINUX_GPU_TRANSPORT=transport, WINOID_BIONIC_LIBRARY_PATH='/native:/bionic/lib',
                                        LIBGL_ALWAYS_SOFTWARE='1', GALLIUM_DRIVER='virpipe',
                                        VK_DRIVER_FILES='/glibc/turnip.json')
                     script = shlex.quote(str(HERE.parent / 'wine-global/vulkan.sh'))
                     result = subprocess.run(['/bin/sh', '-eu', '-c', '. ' + script + '; . ' + script + '; env'],
                                             env=environment, text=True, capture_output=True, check=True)
                     output = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
-                    gallium = 'freedreno' if renderer == 'android' else 'softpipe' if renderer == 'software' else 'zink'
+                    bridged = renderer != 'software' and (transport == 'virpipe' or renderer == 'gles-system')
+                    gallium = 'virpipe' if bridged else 'freedreno' if renderer == 'android' else 'softpipe' if renderer == 'software' else 'zink'
                     self.assertEqual(gallium, output['GALLIUM_DRIVER'])
-                    self.assertEqual('1' if renderer == 'software' else None, output.get('LIBGL_ALWAYS_SOFTWARE'))
+                    self.assertEqual(str(frames / 'gpu.sock') if bridged else None, output.get('VTEST_SOCKET_NAME'))
+                    self.assertEqual('virgl' if bridged else 'software' if renderer == 'software' else 'direct', output['WINOID_WINE_GL'])
+                    self.assertEqual('1' if renderer == 'software' or bridged else None, output.get('LIBGL_ALWAYS_SOFTWARE'))
                     self.assertEqual(str(selected) if source in ('system', 'custom') else
                                      str(turnip) if source == 'turnip' else str(frames / 'missing-software-icd.json'),
                                      output['VK_DRIVER_FILES'])
